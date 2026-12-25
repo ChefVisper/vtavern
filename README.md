@@ -1,66 +1,67 @@
-# vTavern · Köz Hanı
+# vTavern 0.2
 
-Gri arayüzlü, sıra tabanlı bir rol yapma oyunu. Köz Hanı'nda Alice ve Katie kayıp bir zarı ararken söze katılabilir, hanı yeniden düzenleyebilir veya hiçbir şey söylemeden bir tur bekleyebilirsin. İlk oynanabilir sürüm, masaüstünde ve telefonda yerel tarayıcıda çalışır.
+A turn-based pixel RPG with local saves, playable offline or with an optional language model. The interface, starter casts and generated NPC dialogue are in English. The old writing desk and the separate classic game are retired.
 
-## Termux
+## Run on Android
 
-İlk kurulum için Termux'ta aşağıdaki komutları çalıştır.
+Use Termux with Node.js 22 or newer. No build or npm install is needed to play.
 
 ```sh
 pkg install git nodejs-lts
 cd ~
 git clone --depth 1 https://github.com/ChefVisper/vtavern.git
-cd ~/vtavern
+cd vtavern
 node server.mjs
 ```
 
-Repo zaten kuruluysa eski sunucuyu Ctrl+C ile durdur ve güncelle.
+Open [vTavern](http://127.0.0.1:5173/) on the same device. Leave the server running. On a computer, use the same Git and Node commands. The server listens on loopback only.
+
+If you used the first preview in **~/vtavern-hearth**, stop the old server with Ctrl+C. That shallow clone may only track the preview branch. Fetch main explicitly and switch once.
 
 ```sh
-cd ~/vtavern
+cd ~/vtavern-hearth
+git fetch origin main:refs/remotes/origin/main
+git switch -c main origin/main
+node server.mjs
+```
+
+For subsequent updates, use the folder containing your main checkout, stop the server, then run:
+
+```sh
 git pull --ff-only origin main
 node server.mjs
 ```
 
-Aynı cihazda [oyunu aç](http://127.0.0.1:5173/). Sunucu çalışırken Termux açık kalsın. Bilgisayarda Node.js 22+ ve Git ile aynı adımları izleyebilirsin. Oynamak için npm kurulumu veya derleme gerekmez.
+## Play
 
-[Önceki oyun ve yazı editörü](http://127.0.0.1:5173/classic) korunuyor. Eski kayıtlar için önceki tarayıcıyı, adresi ve portu kullan. Daha önce localhost kullandıysan [bu adresi aç](http://localhost:5173/classic). [Önceki sürümün belgeleri](CLASSIC.md) ayrı tutuluyor.
+- **Worlds** is the first map-pin icon on small screens. Ember Inn preserves the original three regions. Willow House is a separate single region with a furnished home, two bedrooms, sitting room, living room, kitchen, bathroom, en suite, WC, entry, hallway and balcony. Its mini map includes room destinations. Select one and press Continue to finish a long walk.
+- Tap open ground to move. A step or opening a door costs one action point. Contact requires a cardinal neighbor. A chair is a valid seat but cannot be crossed on the way to a different tile. Each character gets a turn. Tap the turn number to reorder them. Use Space to wait, WASD or the arrows to move, and B to build.
+- Select a character or mention their name. Use double quotes for speech. **You open your arms. "Alice, come hug me."** combines an action with dialogue. Asterisks around an action are optional. The two small buttons above the input wrap selected text. Spoken lines use each speaker’s color.
+- Local narration supports common actions such as **I walk to Alice**, **I sit down** and **I walk to the kitchen**. Freeform gestures and other actions become observed story events. The engine only moves a piece when it recognizes a supported action. Local responses are limited to scripts and simple intent matching. Try telling Alice **"There’s something in your hair."**
+- **Characters → Mind** lets you change seven directional relationship values from 0 to 100 with sliders or numbers. Each direction has its own lock. A model can propose a change of at most five points per dimension for its own character toward a perceived person. Hugs and conversations also have local effects.
+- **Outfit** has separate upper and lower layers and underwear. Add items under **Catalog**. **Build** groups objects by structure, floors, furniture, kitchen, bath, decor and outdoors. Select an item and tap a tile. Undo is available until you finish building.
+- The notebook icon in **Scene log** opens story notes. Notes are shared with model-driven NPCs in that world. Use **Memory → Pinned facts** for a character’s private context. Each actor keeps up to 32 observations and 96 longer-lived facts. The prompt includes up to 12 recent observations and eight facts ranked by relevance and recency. Pin critical details to keep them in context. Model recall and interpretation can still vary.
 
-## İlk on tur
+## Model connections
 
-1. Konuşma kutusuna “Alice, gel de sana sarılayım” yaz. Birbirinize ulaşabiliyorsanız Alice bitişik kareye yürür. Çapraz temas sayılmaz.
-2. Bir karaktere dokun ve **Konuş** ile muhatabını seç. “Biraz uzaklaş”, “Masaya oturup yemek yiyelim” veya “Hadi dışarı çıkalım” de. Birden fazla tur süren planı izlemek için turu bitir.
-3. **Turu bitir** ile diğerlerinin konuşmalarını dinle. İsim belirtmeden konuşursan yerel mod en yakın duyabilen kişiyi seçer. Konuşmalar en fazla dokuz kareye ulaşır. Duvarlar ve kapalı kapılar algıyı engeller.
-4. Boş kareye tıkla veya WASD ve ok tuşlarıyla hareket et. Sandalyeye dokununca oturursun. Komşu kapıya dokunarak açabilir, kapatabilir veya geçebilirsin. Hareket, mesaj ve bekleme bir tur ilerletir. Boşluk tuşu bekler.
-5. Bir adım veya kapı açma bir aksiyon puanı (AP) kullanır. Normalde altı AP vardır. Uzun bir yolculuğu **Devam et** ile sürdür. Yeni bir hedef veya mesaj rotayı değiştirir.
-6. Tur sayacına dokun. Portreleri sürükleyerek ya da oklarla döngüsel sırayı değiştir. Tur, sıra tekrar sana geldiğinde biter.
-7. Haritayı sürükle, yakınlaştır ve mini haritaya dokun. Çamlık, Köz Hanı ve Pazar Yeri arasında hızlı seyahat et. Batı ve doğu uçlarından yürüyerek de geçiş yapılır. Her bölge 64 × 64 karedir. Diğer bölgelerde simülasyon ve etki sayaçları durur. Ayarlardan komşu arazileri soluk olarak gösterebilirsin.
-8. **İnşa** menüsünden zemin veya nesne seç ve kareye dokun. Silgi üstteki nesneyi kaldırır. İnşadan çıkmadan son 80 işlemi geri alabilirsin. Karakterlerin bulunduğu karelere yapı koyulamaz. Duvarlarla bir bölümü tamamen kapatırsan silgiyi kullan.
-9. **Katalog** menüsünde perk, durum etkisi ve kıyafet oluştur veya düzenle. Perklere I–V açıklamaları ekleyebilirsin. Değişiklikler o kaydı kullanan tüm karakterlere yansır.
-10. Karakter kartında özellik ekle, kalan turu düzenle veya kıyafet değiştir. **Active** benimsenen, **Hidden** fark edilmeyen, **Resisted** karşı konulan özelliktir. Her karakterin tek yönlü ilişkileri ve tanık olduğu son 32 olayı içeren hafızası vardır.
+Open **Settings**, choose a provider, enter a key if needed, then click **Fetch models** or enter a model ID. Enable AI turns and save. Connections last for the tab session. Changing the provider or endpoint clears the current key. Use trusted endpoints that allow direct browser requests. The default is local mode.
 
-## Yerel davranış ve isteğe bağlı model
+The vChat adapters were ported for OpenRouter, NanoGPT, OpenAI, Gemini, Groq, Mistral, DeepSeek, Together AI, KoboldCpp, AI Horde, custom chat and text completions. Availability depends on endpoint, account, model and browser CORS. OpenRouter and NanoGPT have an optional Thinking effort control for supported models. Only the response for the scene is used. The app does not store provider reasoning.
 
-Yerel mod sınırlı Türkçe ve İngilizce komut kalıplarını, hazır diyalogları ve basit hareket kurallarını kullanır. Özel perk açıklamalarını serbest biçimde yorumlamak için bir dil modeli gerekir. **Ayarlar** bölümünde OpenAI uyumlu bir sohbet API'sinin taban adresini, model adını ve gerekiyorsa anahtarını girip AI'ı etkinleştir. Uygulama adrese `/chat/completions` ekler. Sunucu tarayıcıdan gelen isteklere izin vermelidir. Anahtar bu sekmenin oturum deposunda kalır. Sunucuyu değiştirirken önce eski anahtarı kaldır.
+The default budget is one generated NPC response per turn. The addressed NPC gets priority. Remaining characters can keep moving and acting locally. Auto-fill buttons can make additional calls. Status suggestions are checked every three local turns by default, and setting zero disables new automatic effects. A provider may charge for usage. Model calls transmit the relevant character profile, visible scene, memories and notes. AI Horde jobs may be processed by third-party workers. Never include sensitive personal information. Stop cancels an uncommitted turn. Failed generation falls back to local behavior.
 
-- Seçilen sağlayıcıya karakter kartı, yakın çevre, gözlemlenebilen kişiler ve kişisel geçmişten en fazla 12 olay gönderilir. Ham metnin dahil edilmesini karttan kapatabilirsin. Geçmişte işlenmiş anılar ve eklenmiş özellikler silinmez.
-- Varsayılan bütçe tur başına bir istektir. Doğrudan konuştuğun karakter öncelik alır. Diğerleri sıra ile seçilir veya yerel davranır. Bir istek zaman aşımına uğrarsa ya da cevap geçersizse tur yerel olarak sürer. **Durdur** henüz kayda geçmemiş turu iptal eder.
-- Model yalnızca kendi karakteri için niyet, hedef, kısa replik, ruh hâli ve duruma göre yeni bir etki önerir. Konum, çarpışma, hareket, eylem şartları ve süreler oyun motorunda çözülür.
-- Varsayılan etki kontrolü üç yerel turda birdir. Sıfır otomatik eklemeyi kapatır. Hareket yorgunluğu yerel olarak kontrol edilir. Modelin etki önerisi yalnızca o tur model tarafından yönetilen NPC için alınır. Mevcut süreler her tur azalır.
-- Karttaki dişli boş alanları doldurur. Yerel modda sınırlı sözcük ve sayı eşleştirmesi yapılır. AI açıksa dişliye her dokunuş tur bütçesinden bağımsız ek bir istek yapabilir. Kilit otomatik düzenlemeyi engeller. API kullanımı ücretli olabilir.
+Read the [English roleplay prompt](game/prompt.js) and [source notes](PROMPT-SOURCES.md).
 
-## Kayıt ve geliştirme
+## Storage and tests
 
-Yeni oyun tek bir tarayıcı kaydı kullanır. Otomatik kayıt `localStorage` içindeki `vtavern:hearth:1` anahtarındadır. Tarayıcı verilerini temizlemek veya yeni oyunu onaylamak bu kaydı kaldırır. Cihazlar arasında senkronizasyon yoktur.
-
-Yeni uygulamanın kaynağı `game/` altındadır. Sunucu yalnızca 127.0.0.1 üzerinde oyun dosyalarını ve eski sürümün derlenmiş paketini sunar. Yeni oyunu geliştirmek için `node server.mjs` çalıştır ve değişiklikten sonra sayfayı yenile. Vite ve eski `npm run dev` komutu önceki editör içindir.
+Each world autosaves in the current browser profile and origin. Keep the same browser, host and port when updating. Existing inn saves upgrade in place, preserving progress, custom data and earlier dialogue. Reset affects the selected world. Clearing site data removes local progress. There is no cloud sync.
 
 ```sh
-node --test checks/hearth.mjs
-# İsteğe bağlı tarayıcı testleri
+npm test
+# Optional browser tests
 npm ci
 npx playwright install chromium
-node checks/browser.mjs
+npm run test:browser
 ```
 
-Tarayıcı testi geçici olarak 5174 portunu kullanır. Kurulu Chromium için CHROMIUM_PATH ayarlanabilir. Model testleri taklit edilmiş yanıt kullanır, gerçek sağlayıcıya istek göndermez. Piksel çizimleri çalışma anında oluşturulur. [Lucide lisansı](game/LICENSE-lucide.txt) ve [diğer bildirimler](THIRD_PARTY_NOTICES.txt).
+The browser checks use port 5174 by default and accept CHROMIUM_PATH for a local Chromium executable. Provider traffic is mocked in the tests. Game code runs directly from game/. Pixel art is drawn locally. See [Lucide license](game/LICENSE-lucide.txt) and [third-party notices](THIRD_PARTY_NOTICES.txt).

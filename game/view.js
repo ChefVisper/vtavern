@@ -1,5 +1,5 @@
 import {drawTerrain,character,colors,mini} from './art.js';
-import {local,SIZE,regions} from './world.js';
+import {local,SIZE,nodes} from './world.js';
 export function viewport(board,get,tap){
   const ctx=board.getContext('2d',{alpha:false}), small=document.querySelector('#mini canvas');
   const miniCtx=small.getContext('2d');
@@ -8,6 +8,10 @@ export function viewport(board,get,tap){
   function center(onPlayer=true){
     const p=get().people.p;
     cx=onPlayer?p.x+.5:32.5;cy=onPlayer?p.y+.5:32.5;draw();
+  }
+  function reset(){
+    zoom=1;
+    center(get().world==='home'||get().turn>1);
   }
   function scale(factor){
     zoom=Math.max(.17,Math.min(3,zoom*factor));
@@ -33,7 +37,7 @@ export function viewport(board,get,tap){
     const lights=[];
     for(let ix=Math.floor(-left/z);ix<(w-left)/z;ix++){
       const shift=Math.floor(ix/SIZE),n=s.node+shift;
-      if(shift&&(!s.options.neighbors||Math.abs(shift)>1||!regions[n]))continue;
+      if(shift&&(!s.options.neighbors||Math.abs(shift)>1||!nodes(s)[n]))continue;
       for(let y=Math.max(0,Math.floor(-top/z));y<Math.min(SIZE,(h-top)/z);y++){
         drawTerrain(ctx,s,ix-shift*SIZE,y,n,left+ix*z,top+y*z,z,lights);
       }
@@ -125,7 +129,7 @@ export function viewport(board,get,tap){
   };
   board.onwheel=e=>{e.preventDefault();scale(e.deltaY<0?1.25:.8)};
   new ResizeObserver(lazy).observe(board);
-  return {center,scale,draw,refresh(editing){
+  return {reset,center,scale,draw,refresh(editing){
     building=editing;mini(miniCtx,get());draw();
   },follow(){
     const a=get().people.p;

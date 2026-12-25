@@ -193,3 +193,42 @@ hr{border:none;border-top:1px solid var(--line);margin:17px 0}
   #mini{top:5px;right:5px}
   .tools,.zoom{bottom:6px}
 }
+.spoken{color:color-mix(in srgb,var(--tone) 73%,white)}
+.jhead button+button{margin-left:0}
+#buildbar{flex-direction:column;gap:6px;overflow:hidden;max-width:740px;margin:auto}
+.build-head,.build-items{display:flex;gap:5px;align-items:center}
+.build-items{overflow-x:auto;padding:2px 0;scrollbar-width:thin}
+.build-head label{flex:1;min-width:0}
+.build-head select{padding:3px 7px;min-height:34px}
+.build-items button{flex-direction:column;gap:3px}
+#modelStatus{color:var(--gold);font-size:13px}
+#modelStatus:empty{display:none}
+#modelList label, #panel input, #panel select{min-width:0}
+#panel label:has(input[name=model]){min-width:95px}
+#panel button[data-do=models]{align-self:end;font-size:13px;min-height:40px}
+#bonds .meter{display:grid;grid-template-columns:94px minmax(0,1fr) 63px;gap:7px;margin:10px 0}
+.meter input[type=range]{width:100%;min-height:26px;padding:0;accent-color:var(--gold)}
+.meter input[type=number]{font-variant-numeric:tabular-nums;padding:5px 7px;min-height:34px}
+.worlds{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.worlds button{flex-direction:column;white-space:normal;padding:10px;gap:8px}
+.worlds button.active{border:1px solid var(--gold)}
+.worlds canvas{display:block;width:100%;aspect-ratio:1;border-radius:6px}
+.worlds span{color:var(--gold);font-weight:600}
+.roomguide h3{margin-bottom:10px}
+.roomguide button{font-size:13px}
+@media(max-width:890px){nav button{padding:0 7px}}
+@media(max-width:425px){header{padding:0 6px}nav button{padding:0 6px;min-width:32px}#end svg{display:none}}
+@media(max-width:372px){.logo img{display:none}#strip .avatar{width:25px;height:25px}}
+@media(max-width:340px){.logo{font-size:16px}nav button{padding:0 5px;min-width:30px}}
+@media(max-width:780px){#buildbar{bottom:43px}.worlds small{font-size:12px}.worlds button{padding:7px}}
+@media(max-height:570px) and (orientation:landscape){
+  #buildbar{bottom:4px;flex-direction:row}
+  .build-head{display:grid;grid-template-columns:auto auto auto}
+  .build-head label{grid-column:1/-1}
+  .build-items{flex:1}
+  #scene:has(#buildbar:not([hidden])) :is(.zoom,.tools){display:none}
+}
+.target button{min-width:29px;min-height:25px;font:600 14px Georgia,serif;padding:3px 6px;color:#cbcbd1;border-radius:6px}
+#mode{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+#target{max-width:43%}
+#modelList label+label{margin-top:10px}

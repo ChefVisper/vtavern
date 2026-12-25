@@ -1,17 +1,16 @@
+import {remember} from './roleplay.js';
+import {furnish,houseRegion,categories,roomAt} from './house.js';
+export const nodes = s => s.world==='home'?houseRegion:regions;
+export const locationName = (s,a) => s.world==='home'?roomAt(a.x,a.y):regions[a.node].name;
 // All coordinates are local to a node. Only edits, never generated terrain, enter a save.
 export const SIZE = 64;
 export const regions = [
-  {name:'Çamlık', icon:'Trees', about:'Eski kamp alanı', spawn:[32,34]},
-  {name:'Köz Hanı', icon:'Beer', about:'Taverna ve avlusu', spawn:[32,34]},
-  {name:'Pazar Yeri', icon:'Store', about:'Köy meydanı', spawn:[32,34]}
+  {name:'Pinewood', icon:'Trees', about:'Old campsite', spawn:[32,34]},
+  {name:'Ember Inn', icon:'Beer', about:'Tavern and courtyard', spawn:[32,34]},
+  {name:'Market Square', icon:'Store', about:'Village center', spawn:[32,34]}
 ];
-export const objects = {
-  floor:'Ahşap', stone:'Taş', grass:'Çimen', rug:'Halı', wall:'Duvar', door:'Kapı',
-  chair:'Sandalye', table:'Masa', bar:'Tezgâh', shelf:'Raf', hearth:'Şömine',
-  barrel:'Fıçı', plant:'Bitki', lamp:'Fener', tree:'Çam', crate:'Sandık', well:'Kuyu',
-  window:'Pencere', open:'Açık kapı', stall:'Tezgâh örtüsü', fire:'Kamp ateşi'
-};
-export const floors = ['floor','stone','grass','rug'];
+export const objects = Object.assign({open:'Open door'},...Object.values(categories));
+export const floors = Object.keys(categories.Floors);
 export const inBounds = (x,y) => x >= 0 && y >= 0 && x < SIZE && y < SIZE;
 export const key = (x,y) => y*SIZE+x;
 export const distance = (a,b) => Math.abs(a.x-b.x)+Math.abs(a.y-b.y);
@@ -24,7 +23,7 @@ export function noise(x,y,n=0) {
   return ((z^(z>>>16))>>>0)/4294967296;
 }
 const bases = new Map();
-function generate(n) {
+function generate(n,home) {
   const cells = [];
   function put(x,y,obj){cells[key(x,y)].obj = obj}
   function rect(x,y,w,h,terrain) {
@@ -35,7 +34,8 @@ function generate(n) {
     const r = noise(x,y,n);
     cells.push({terrain:path?'stone':'grass',obj:!path && r<(n===0?.27:.16)?'tree':''});
   }
-  if(n===1){
+  if(home)furnish(put,rect);
+  else if(n===1){
     rect(21,24,23,17,'grass');
     rect(22,25,21,15,'floor');
     rect(30,31,5,7,'rug');
@@ -70,9 +70,10 @@ function generate(n) {
   return cells;
 }
 export function tile(s,x,y,n=s.node){
-  if(!inBounds(x,y)||!regions[n])return null;
-  if(!bases.has(n)) bases.set(n,generate(n));
-  return s.edits[n][key(x,y)]||bases.get(n)[key(x,y)];
+  if(!inBounds(x,y)||!nodes(s)[n])return null;
+  const id=s.world+":"+n;
+  if(!bases.has(id)) bases.set(id,generate(n,s.world==="home"));
+  return s.edits[n][key(x,y)]||bases.get(id)[key(x,y)];
 }
 export function paint(s,x,y,type){
   const t=tile(s,x,y);
@@ -82,55 +83,58 @@ export function paint(s,x,y,type){
 }
 export const tiers = ['I','II','III','IV','V'];
 export const modes = ['Active','Hidden','Resisted'];
-export const slots = {head:'Baş',neck:'Boyun',body:'Üst',coat:'Dış giyim',hands:'Eller',belt:'Bel',legs:'Alt',feet:'Ayak',ring:'Aksesuar'};
-export const dimensions = ['Dostluk','Güven','Saygı','Çekim','Korku','Kırgınlık','Tanışıklık'];
+export const slots = {head:'Head',neck:'Neck',hands:'Hands',coat:'Upper outer',body:'Upper inner',vest:'Upper underwear',legs:'Lower outer',lining:'Lower inner',underwear:'Underwear',belt:'Belt',feet:'Feet',ring:'Accessory'};
+export const dimensions = ['Friendship','Trust','Respect','Attraction','Fear','Resentment','Familiarity'];
 function catalog(){
   const perks={},effects={},clothes={};
   function perk(id,name,desc,color,levels=[],body=false){perks[id]={name,desc,color,levels,body}}
-  perk('kind','Kind','Başkalarının ihtiyaçlarını fark eder, kolayca yardım teklif eder.','#8bc7ab');
-  perk('hot','Short-Tempered','Sabırsızdır. Küçük aksiliklerde bile sesi yükselebilir.','#f19375',
-    ['Çabuk gerilir.','Sabrını erken kaybeder.','Sert çıkışlar yapar.','Sıklıkla öfkesine yenilir.','En ufak terslikte parlar.']);
-  perk('jealous','Jealous','Yakın olduğu kişilerin başkalarıyla ilgilenmesini kıskanır.','#bc9bee',
-    ['Bazen huzursuz olur.','İlgiyi paylaşmakta zorlanır.','Rakiplerini sorgular.','Sık sık sahiplenici davranır.','Kıskançlığı kararlarını yönetir.']);
-  perk('flowers','Flower Lover','Kır çiçeklerine dikkat eder, bitkilerle ilgilenir.','#ec9bb4');
-  perk('gambler','Gambling Addict','Bir bahsi geri çevirmekte çok zorlanır.','#e2b178');
-  perk('quiet','Quiet','Gerektiğinde konuşmayı, diğer zamanlarda dinlemeyi tercih eder.','#90b2eb');
-  perk('tall','Tall','Uzun boylu.','#acaeed',[],true);
-  perk('strong','Athletic','Atletik yapılı.','#afcb97',[],true);
+  perk('kind','Kind','Notices when others need help and offers it freely.','#8bc7ab');
+  perk('hot','Short-Tempered','Impatient. Even small setbacks can make their voice rise.','#f19375',
+    ['Gets tense easily.','Runs out of patience quickly.','Snaps at people.','Often gives in to anger.','Explodes at the smallest setback.']);
+  perk('jealous','Jealous','Feels threatened when someone close gives others attention.','#bc9bee',
+    ['Occasionally uneasy.','Struggles to share attention.','Questions perceived rivals.','Frequently possessive.','Jealousy dominates decisions.']);
+  perk('flowers','Flower Lover','Notices wildflowers and cares for plants.','#ec9bb4');
+  perk('gambler','Gambling Addict','Has difficulty turning down a wager.','#e2b178');
+  perk('quiet','Quiet','Listens first and speaks when necessary.','#90b2eb');
+  perk('tall','Tall','Tall in stature.','#acaeed',[],true);
+  perk('strong','Athletic','An athletic build.','#afcb97',[],true);
   for(const [id,name,desc,color,duration] of [
-    ['tired','Tired','Hareket mesafesi iki kare azalır.','#a5b2cf',5],
-    ['drunk','Drunk','Dengesi bozuk. Bir kare daha az yürür.','#d5a5e0',6],
-    ['wound','Wounded','Yaralı olduğu için yavaş hareket eder.','#f48a7f',8],
-    ['leg','Broken Leg','Tur başına yalnız bir kare ilerleyebilir.','#ed9696',12],
-    ['sleep','Sleeping','Uyanana kadar hareket edemez ve konuşamaz.','#8faae2',3],
-    ['happy','Cheerful','Sıcakkanlı ve konuşkan davranır.','#e6c075',4],
-    ['wet','Sweaty','Terlemiş ve rahatsız.','#8bbacf',3]
+    ['tired','Tired','Moves two fewer tiles per turn.','#a5b2cf',5],
+    ['drunk','Drunk','Unsteady. Moves one fewer tile.','#d5a5e0',6],
+    ['wound','Wounded','Moves three fewer tiles due to injury.','#f48a7f',8],
+    ['leg','Broken Leg','Can only move one tile per turn.','#ed9696',12],
+    ['sleep','Sleeping','Cannot act or speak until awake.','#8faae2',3],
+    ['happy','Cheerful','Warm and talkative.','#e6c075',4],
+    ['wet','Sweaty','Sweaty and uncomfortable.','#8bbacf',3]
   ]) effects[id]={name,desc,color,duration};
   for(const [id,name,slot,desc] of [
-    ['boots','Deri çizme','feet','Çamurlu patikalar için kalın tabanlı.'],['shirt','Keten gömlek','body','Bol kesim, kırık beyaz.'],
-    ['pants','Kumaş pantolon','legs','Koyu gri dokuma.'],['cloak','Gezgin pelerini','coat','Gümüş tokalı bir yol pelerini.'],
-    ['belt','Deri kemer','belt','Pirinç tokalı.'],['charm','Ay kolyesi','neck','İnce gümüş zincir.'],
-    ['cap','Keçe şapka','head','Geniş kenarlı.'],['glove','Eldiven','hands','İçi yünlü deri eldiven.'],
-    ['ring','Mühür yüzüğü','ring','Üstünde bir kuş işlemesi var.']
+    ['briefs','Cotton briefs','underwear','Soft cotton underwear.'],['vest','Camisole','vest','A light base layer.'],
+    ['tights','Tights','lining','Wool tights.'],['shorts','Linen shorts','lining','A lightweight inner layer.'],
+    ['jacket','Field jacket','coat','Waxed canvas.'],['skirt','Pleated skirt','legs','Dark green wool.'],
+    ['boots','Leather boots','feet','Thick soles for muddy trails.'],['shirt','Linen shirt','body','Loose, off-white linen.'],
+    ['pants','Trousers','legs','Dark gray weave.'],['cloak','Travel cloak','coat','A road cloak with a silver clasp.'],
+    ['belt','Leather belt','belt','Brass buckle.'],['charm','Moon pendant','neck','A thin silver chain.'],
+    ['cap','Felt hat','head','Wide brim.'],['glove','Gloves','hands','Wool-lined leather.'],
+    ['ring','Signet ring','ring','Engraved with a bird.']
   ]) clothes[id]={name,slot,desc,color:'#d9bd94'};
   return {perks,effects,clothes};
 }
-export function person(id,name,x,y,node,look,raw,goal,perks=[],mood='Sakin'){
+export function person(id,name,x,y,node,look,raw,goal,perks=[],mood='Calm'){
   return {id,name,x,y,node,look,raw,goal,mood,age:'',height:'',weight:'',motivation:'',include:true,
-    perks:perks.map(k=>({id:k,mode:'Active',tier:1})),effects:[],gear:{body:'shirt',legs:'pants',feet:'boots',belt:'belt'},
+    perks:perks.map(k=>({id:k,mode:'Active',tier:1})),effects:[],facts:[],pins:'',gear:{underwear:'briefs',vest:'vest',body:'shirt',legs:'pants',feet:'boots',belt:'belt'},
     relations:{},memory:[],plan:null,seated:false,locked:{}};
 }
 export function relation(a,id){return a.relations[id]||[20,25,30,0,0,0,15]}
-export function newWorld(){
+export function newWorld(world="inn"){
   const cast=[
-    person('p','Sen',32,34,1,0,'Köye yeni ulaşmış bir gezgin.','Geceyi geçirecek bir yer bul.',['kind','strong']),
-    person('alice','Alice',28,31,1,1,'26 yaşında bir çiçekçi. Katie ile eski dost. Biraz kıskanç, ama bunu henüz fark etmedi.','Kayıp gümüş zarı bul.',['flowers','jealous'],'Meraklı'),
-    person('katie','Katie',26,32,1,2,'Han sahibinin yeğeni. Alice ile sık sık zar oynar.','Alice’i bir el daha oynamaya ikna et.',['gambler','kind'],'Neşeli'),
-    person('bram','Bram',32,27,1,3,'Hancı. Lafı uzatmaz. Kapanıştan önce bardakları toplar.','Tezgâhı temizle, konuklarla ilgilen.',['hot','strong'],'Meşgul'),
-    person('john','John',37,34,1,4,'Gezgin ozan. Şarkı sözlerini kimseye göstermiyor.','Bu geceki şarkıyı bitir.',['quiet','tall'],'Dalgın'),
-    person('emma','Emma',39,31,1,5,'Orman bekçisi. John ile birlikte yolculuk ediyor.','Yarın için erzak topla.',['kind'],'Yorgun'),
-    person('mira','Mira',30,32,0,2,'Yolculardan haber toplayan bir avcı.','Kamp ateşini canlı tut.',['quiet']),
-    person('leo','Leo',34,32,2,3,'Pazarda baharat satıyor.','Dükkânı kapat.',['hot'])
+    person('p','You',32,34,1,0,'A traveler new to the village.','Find a room for the night.',['kind','strong']),
+    person('alice','Alice',28,31,1,1,'A 26-year-old florist and longtime friend of Katie. Has yet to recognize her own jealousy.','Find the missing silver die.',['flowers','jealous'],'Curious'),
+    person('katie','Katie',26,32,1,2,'Niece of the innkeeper. Often plays dice with Alice.','Convince Alice to play one more round.',['gambler','kind'],'Cheerful'),
+    person('bram','Bram',32,27,1,3,'A terse innkeeper. Collects the glasses before closing time.','Wipe down the bar and check on guests.',['hot','strong'],'Busy'),
+    person('john','John',37,34,1,4,'A traveling bard. Keeps his lyrics to himself.','Finish the song for tonight.',['quiet','tall'],'Distracted'),
+    person('emma','Emma',39,31,1,5,'A forest ranger traveling with John.','Gather provisions for tomorrow.',['kind'],'Tired'),
+    person('mira','Mira',30,32,0,2,'A hunter who collects news from travelers.','Tend the campfire.',['quiet']),
+    person('leo','Leo',34,32,2,3,'A spice seller at the market.','Close up shop.',['hot'])
   ];
   const people=Object.fromEntries(cast.map(a=>[a.id,a]));
   people.p.gear.coat='cloak';people.alice.gear.neck='charm';people.alice.age=26;
@@ -138,12 +142,23 @@ export function newWorld(){
   people.katie.perks[0].mode='Resisted';people.bram.perks[0].tier=2;
   people.alice.relations.katie=[86,74,65,0,0,5,90];people.katie.relations.alice=[80,90,53,0,0,0,85];
   people.emma.effects.push({id:'tired',left:5});people.emma.seated=true;
-  const s={version:1,node:1,turn:1,rounds:[0,0,0],people,order:cast.map(a=>a.id),edits:[{},{},{}],
+  const s={version:2,world,notes:'',node:1,turn:1,rounds:[0,0,0],people,order:cast.map(a=>a.id),edits:[{},{},{}],
     catalog:catalog(), log:[], options:{neighbors:false,grid:false,labels:true,interval:3,budget:1}};
-  record(s,null,'Yağmur dindi. Ocaktaki odunların çıtırtısı hanı dolduruyor.');
-  record(s,people.alice,'Katie, gümüş zarımı gördün mü? Az önce buradaydı.','say','katie');
-  record(s,people.katie,'Masadan yuvarlandı. Şöminenin altına baktın mı?','say','alice');
-  record(s,people.bram,'tezgâha iki kupa bırakıyor.','act');
+  if(world==='home'){
+    s.node=0;s.rounds=[0];s.edits=[{}];s.order=['p','alice','katie'];
+    s.people=Object.fromEntries(s.order.map(id=>[id,people[id]]));
+    Object.assign(people.p,{node:0,x:22,y:39,raw:'You live at Willow House.',goal:'Settle in for the evening.'});
+    Object.assign(people.alice,{node:0,x:26,y:37,raw:'Alice is a florist and a longtime friend of Katie. She tends the balcony garden.',goal:'Bring the plants indoors before the storm.'});
+    Object.assign(people.katie,{node:0,x:20,y:39,raw:'Katie shares the house with Alice. She enjoys cooking and card games.',goal:'Decide what to cook for dinner.'});
+    record(s,null,'Rain taps against the living room windows. A half-finished puzzle covers the coffee table.');
+    record(s,people.alice,'I left the basil on the balcony. Is it still raining?','say','katie');
+    record(s,people.katie,'Give it five minutes. I can hear the gutters from here.','say','alice');
+    return s;
+  }
+  record(s,null,'The rain has stopped. Logs crackle in the hearth.');
+  record(s,people.alice,'Katie, have you seen my silver die? It was right here.','say','katie');
+  record(s,people.katie,'It rolled off the table. Have you checked under the fireplace?','say','alice');
+  record(s,people.bram,'sets two mugs on the bar.','act');
   return s;
 }
 // Objects that break sight also muffle speech. Trace from center to center.
@@ -152,7 +167,7 @@ export function perceives(s,a,b,radius=9) {
   const steps=Math.max(Math.abs(a.x-b.x),Math.abs(a.y-b.y));
   for(let i=1;i<steps;i++){
     const t=tile(s,Math.round(a.x+(b.x-a.x)*i/steps),Math.round(a.y+(b.y-a.y)*i/steps),a.node);
-    if(!t||['wall','door','window','shelf','lamp','hearth'].includes(t.obj)) return false;
+    if(!t||['wall','door','window','shelf','lamp','hearth','dresser','fridge','cupboard'].includes(t.obj)) return false;
   }
   return true;
 }
@@ -165,6 +180,9 @@ export function record(s,a,text,kind='scene',to=''){
   if(!a)return;
   for(const witness of local(s)){
     if(!perceives(s,witness,a,radius)||witness.effects.some(e=>e.id==='sleep'&&a!==witness))continue;
+    if(a.id==='p'&&kind==='say'&&to===witness.id){
+      remember(witness,a.name+' said “'+text+'”',s.turn);
+    }
     witness.memory.push({...entry});if(witness.memory.length>32)witness.memory.shift();
   }
 }

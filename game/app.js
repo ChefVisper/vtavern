@@ -1,4 +1,8 @@
-import {newWorld,regions,local,objects,occupant,tile,distance,SIZE,paint,key,person,tiers,modes,slots,dimensions,relation} from './world.js';
+import {categories,seats,rooms} from './house.js';
+import {upgrade} from './saves.js';
+import {providers,listModels} from './providers.js';
+import {mini} from './art.js';
+import {newWorld,nodes,locationName,local,objects,occupant,tile,distance,SIZE,paint,key,person,tiers,modes,slots,dimensions,relation} from './world.js';
 import {advance,range,travel,addEffect,walkable,pathTo,fold} from './engine.js';
 import {viewport} from './view.js';
 import {icon} from './icons.js';
@@ -7,12 +11,14 @@ import {defaults,choose,fill,endpoint} from './ai.js';
 
 const $=sel=>document.querySelector(sel), panel=$('#panel'), message=$('#message'), target=$('#target');
 const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
-const storage='vtavern:hearth:1',settings='vtavern:connection:1';
+const storage=world=>world==='home'?'vtavern:willow:1':'vtavern:hearth:1';
+const currentKey='vtavern:world',settings='vtavern:connection:1';
 let state=newWorld(), config={...defaults}, busy=false, controller, toastId, building=false, brush='wall', undo=[];
 let saveFailed=false;
 try {
-  const saved=JSON.parse(localStorage.getItem(storage));
-  if(saved?.version===1)state=saved;
+  const world=localStorage.getItem(currentKey)==='home'?'home':'inn';
+  const saved=JSON.parse(localStorage.getItem(storage(world)));
+  state=saved?upgrade(saved):newWorld(world);
   const connection=JSON.parse(sessionStorage.getItem(settings));
   if(connection)Object.assign(config,connection);
 }catch{saveFailed=true}
@@ -24,7 +30,7 @@ const field=(label,name,v='',type='text',max=80)=>'<label>'+label+'<input name="
 const check=(label,name,v)=>'<label class="check wide"><input type="checkbox" name="'+name+'" '+(v?'checked':'')+'>'+label+'</label>';
 const area=(label,name,v,rows=4)=>'<label class="wide">'+label+'<textarea rows="'+rows+'" name="'+name+'" maxlength="4000">'+esc(v)+'</textarea></label>';
 const select=(label,name,pairs,val)=>'<label>'+label+'<select name="'+name+'">'+options(pairs,val)+'</select></label>';
-const submit=(label='Kaydet')=>'<button class="primary" type="submit">'+icon('Check')+label+'</button>';
+const submit=(label='Save')=>'<button class="primary" type="submit">'+icon('Check')+label+'</button>';
 const row=html=>'<div class="row">'+html+'</div>';
 const sub=html=>'<p>'+html+'</p>';
 const list=html=>'<div class="list">'+html+'</div>';
@@ -36,17 +42,17 @@ function toast(text){
   toastId=setTimeout(()=>box.hidden=true,3000);
 }
 function save(){
-  try{localStorage.setItem(storage,JSON.stringify(state));saveFailed=false}
-  catch{saveFailed=true;toast('Kayıt yapılamadı. Tarayıcı depolamasını kontrol et.')}
-  $('#saved').innerHTML=saveFailed?icon('CircleAlert',16)+' Kaydedilemedi':icon('CloudCheck',17)+' Kaydedildi';
+  try{localStorage.setItem(storage(state.world),JSON.stringify(state));localStorage.setItem(currentKey,state.world);saveFailed=false}
+  catch{saveFailed=true;toast('Unable to save. Check browser storage.')}
+  $('#saved').innerHTML=saveFailed?icon('CircleAlert',16)+' Save failed':icon('CloudCheck',17)+' Saved';
 }
 function dialog(title,symbol,content,tabs=''){
-  panel.innerHTML='<div class="dhead">'+icon(symbol,20)+'<strong>'+esc(title)+'</strong>'+btn('close',icon('X'),'','Kapat')+'</div>'+tabs+'<div class="content">'+content+'<div class="error" role="status"></div></div>';
+  panel.innerHTML='<div class="dhead">'+icon(symbol,20)+'<strong>'+esc(title)+'</strong>'+btn('close',icon('X'),'','Close')+'</div>'+tabs+'<div class="content">'+content+'<div class="error" role="status"></div></div>';
   if(!panel.open)panel.showModal();
   panel.querySelector('.content').scrollTop=0;
 }
-function form(title,symbol,html,callback,label='Kaydet'){
-  dialog(title,symbol,'<form>'+html+'<hr>'+row(submit(label)+btn('close','Vazgeç'))+'</form>');
+function form(title,symbol,html,callback,label='Save'){
+  dialog(title,symbol,'<form>'+html+'<hr>'+row(submit(label)+btn('close','Cancel'))+'</form>');
   $('#panel form').onsubmit=e=>{
     e.preventDefault();
     try{callback(Object.fromEntries(new FormData(e.currentTarget)))}
@@ -55,35 +61,41 @@ function form(title,symbol,html,callback,label='Kaydet'){
 }
 function logRows(entries){
   let turn=0;
-  return entries.map(e=>{
-    const divider=turn!==e.turn?'<div class="divider">'+e.turn+'. Tur</div>':'';
+  const rows=[];
+  for(const e of entries){
+    const last=rows.at(-1);
+    if(e.from&&last?.turn===e.turn&&last.from===e.from)last.parts.push(e);
+    else rows.push({from:e.from,turn:e.turn,parts:[e]});
+  }
+  return rows.map(e=>{
+    const divider=turn!==e.turn?'<div class="divider">Turn '+e.turn+'</div>':'';
     turn=e.turn;
     const a=state.people[e.from];
-    if(!a)return divider+'<div class="ambient">'+icon('Wind',17)+esc(e.text)+'</div>';
-    return divider+'<div class="line" style="--tone:'+colors[a.look]+'">'+face(a)+'<div><b>'+esc(a.name)+'</b>'+
-      (e.kind==='act'?'<em>'+esc(e.text)+'</em>':esc(e.text))+'</div></div>';
+    if(!a)return divider+'<div class="ambient">'+icon('Wind',17)+esc(e.parts[0].text)+'</div>';
+    const prose=e.parts.map(t=>t.kind==='act'?'<em>'+esc(t.text)+'</em>':'<span class="spoken">“'+esc(t.text)+'”</span>').join(' ');
+    return divider+'<div class="line" style="--tone:'+colors[a.look]+'">'+face(a)+'<div><b>'+esc(a.name)+'</b>'+prose+'</div></div>';
   }).join('');
 }
 function render(){
   const p=player(),cast=local(state),time=1170+(state.turn-1)*5;
   const clock=[Math.floor(time/60)%24,time%60].map(n=>String(n).padStart(2,'0')).join(':');
-  $('#mini .nodes').innerHTML=regions.map((r,i)=>'<span class="'+(i===state.node?'here':'')+'" title="'+r.name+'">'+icon(r.icon,12)+'</span>').join('');
-  $('#place').innerHTML='<strong>'+icon('MapPin',17)+regions[state.node].name+'</strong><small>'+icon('Crosshair',13)+p.x+', '+p.y+' &nbsp;·&nbsp; '+icon('Footprints',13)+range(p)+' AP</small>';
-  $('#turn').innerHTML='<strong>Tur '+state.turn+'</strong><small>'+icon(time%1440>=1080||time%1440<360?'Moon':'Sun',14)+clock+'</small>';
+  $('#mini .nodes').innerHTML=nodes(state).map((r,i)=>'<span class="'+(i===state.node?'here':'')+'" title="'+r.name+'">'+icon(r.icon,12)+'</span>').join('');
+  $('#place').innerHTML='<strong>'+icon('MapPin',17)+locationName(state,p)+'</strong><small>'+icon('Crosshair',13)+p.x+', '+p.y+' &nbsp;·&nbsp; '+icon('Footprints',13)+range(p)+' AP</small>';
+  $('#turn').innerHTML='<strong>Turn '+state.turn+'</strong><small>'+icon(time%1440>=1080||time%1440<360?'Moon':'Sun',14)+clock+'</small>';
   const cycle=cast.slice(cast.indexOf(p)).concat(cast.slice(0,cast.indexOf(p)));
   $('#strip').innerHTML=cycle.map(a=>btn('person:'+a.id,face(a),'',a.name)).join(icon('ChevronRight',13));
-  $('#end').innerHTML=busy?icon('Square',15)+' Durdur':(p.plan?'Devam et':'Turu bitir')+icon('SkipForward',17);
+  $('#end').innerHTML=busy?icon('Square',15)+' Stop':(p.plan?'Continue':'End turn')+icon('SkipForward',17);
   $('#end').setAttribute('aria-label',$('#end').textContent);
   const old=target.value;
-  target.innerHTML=options([['','Herkese'],...cast.filter(a=>a!==p).map(a=>[a.id,a.name])],old);
-  $('#mode').textContent=config.enabled?'AI açık':'Yerel mod';
+  target.innerHTML=options([['','Everyone'],...cast.filter(a=>a!==p).map(a=>[a.id,a.name])],old);
+  $('#mode').textContent=config.enabled?'AI on':'Local mode';
   const log=$('#log'); log.innerHTML=logRows(state.log.slice(-50));log.scrollTop=log.scrollHeight;
   $('[data-do="grid"]').classList.toggle('active',state.options.grid);
   for(const b of document.querySelectorAll('nav button'))b.classList.toggle('active',b.dataset.do===(building?'build':'map'));
-  $('#chat button').disabled=busy||building||!range(p);
+  for(const b of document.querySelectorAll('#chat button'))b.disabled=busy||building||!range(p);
   message.disabled=busy||building||!range(p);
   $('#end').disabled=building;
-  $('#end').title=p.plan?'Rotayı sürdür':'Boşluk';
+  $('#end').title=p.plan?'Follow path':'Space';
   view.refresh(building);
 }
 function commit(){save();render()}
@@ -96,60 +108,101 @@ async function turn(input={}){
   try{
     await advance(next,input,config.enabled?async(s,a,asked,check)=>{
       if(warning)return;
-      $('#mode').textContent=a.name+' düşünüyor…';
+      $('#mode').textContent=a.name+' is thinking…';
       try{return await choose(config,s,a,asked,check,signal)}
       catch(err){
         if(signal.aborted)throw err;
-        warning=(err.message.startsWith('Model HTTP')?err.message:'Model yanıtı alınamadı')+'. Tur yerel olarak sürdü.';
+        warning=(err.message.startsWith('Provider HTTP')?err.message:'Invalid model response')+'. Continued locally.';
       }
     }:null);
     if(!signal.aborted){
-      state=next;if(input.say)message.value='';
+      state=next;if(input.text)message.value='';
       if(player().x===0&&travel(state,startNode-1,true)||player().x===SIZE-1&&travel(state,startNode+1,true))view.center();
       save();view.follow();
       if(warning)toast(warning);
     }
-  }catch(err){toast(signal.aborted?'Tur iptal edildi.':'Tur işlenemedi.');if(!signal.aborted)console.error(err)}
+  }catch(err){toast(signal.aborted?'Turn cancelled.':'Turn failed.');if(!signal.aborted)console.error(err)}
   finally{busy=false;render()}
 }
 function tap(q){
   if(busy)return;
   const {x,y}=q,t=tile(state,x,y),a=occupant(state,x,y),p=player();
-  if(!t)return toast('Bölge değiştirmek için mini haritayı aç.');
+  if(!t)return toast('Open the mini map to travel.');
   if(building){
-    if(!paint(state,x,y,brush))return toast('Karakterin bulunduğu kareyi değiştiremezsin.');
+    if(!paint(state,x,y,brush))return toast('This tile is occupied.');
     undo.push([key(x,y),t]);if(undo.length>80)undo.shift();
     save();view.refresh(true);return;
   }
   if(a)return profile(a.id);
   if(['open','door'].includes(t.obj)&&distance(p,q)===1){
-    dialog('Kapı','DoorOpen',row(btn('toggle:'+x+':'+y,t.obj==='door'?'Aç':'Kapat')+btn('walk:'+x+':'+y,'Geç','primary')));return;
+    dialog('Door','DoorOpen',row(btn('toggle:'+x+':'+y,t.obj==='door'?'Open':'Close')+btn('walk:'+x+':'+y,'Cross','primary')));return;
   }
-  if(!range(p))return toast('Uyanmak için turu bitir.');
-  if(!walkable(state,x,y,p))return toast(objects[t.obj]+' · Bu kare dolu.');
-  if(!pathTo(state,p,q))return toast('Buraya açık bir yol yok.');
-  turn({action:t.obj==='chair'?'sit':'walk',x,y});
+  if(!range(p))return toast('End your turn until awake.');
+  if(!walkable(state,x,y,p))return toast(objects[t.obj]+' · Occupied tile.');
+  if(!pathTo(state,p,q))return toast('No clear path.');
+  turn({action:seats.includes(t.obj)?'sit':'walk',x,y});
 }
+let category='Structure';
 function build(active){
-  building=active;const bar=$('#buildbar');bar.hidden=!active;
+  building=active;
+  const bar=$('#buildbar');bar.hidden=!active;
   if(active){
-    bar.innerHTML=btn('done',icon('Check')+' Bitir','primary')+btn('undo',icon('Undo2'),'','Geri al')+
-      ['erase',...Object.keys(objects).filter(k=>k!=='open')].map(id=>btn('brush:'+id,
-        id==='erase'?icon('Eraser')+' Sil':'<img alt="" src="'+texture(id).toDataURL()+'">'+objects[id],brush===id?'active':'')).join('');
+    bar.innerHTML='<div class="build-head">'+select('','category',Object.keys(categories).map(k=>[k,k]),category)+
+      btn('brush:erase',icon('Eraser'),brush==='erase'?'active':'','Erase')+
+      btn('undo',icon('Undo2'),'','Undo')+btn('done',icon('Check')+' Done','primary')+
+      '</div><div class="build-items">'+Object.entries(categories[category]).map(([id,name])=>btn('brush:'+id,
+        '<img alt="" src="'+texture(id).toDataURL()+'">'+name,brush===id?'active':'')).join('')+'</div>';
+    $('[name=category]').setAttribute('aria-label','Build category');
+    $('[name=category]').onchange=e=>{
+      category=e.target.value;brush=Object.keys(categories[category])[0];build(true);
+    };
   }else undo=[];
   render();
 }
+function savedWorld(world){
+  if(world===state.world)return state;
+  const data=localStorage.getItem(storage(world));
+  return data?upgrade(JSON.parse(data)):newWorld(world);
+}
+function worldDialog(){
+  dialog('Worlds','Map',sub('Each world has its own characters, buildings, memories and autosave.')+
+    '<div class="worlds">'+['inn','home'].map(id=>{
+      const home=id==='home';
+      return btn('world:'+id,'<canvas width="128" height="128" id="preview-'+id+'"></canvas><strong>'+
+        (home?'Willow House':'Ember Inn')+'</strong><small>'+(home?'1 region · 4+1 home':'3 regions · Tavern and village')+'</small><span>'+
+        (id===state.world?'Playing':localStorage.getItem(storage(id))?'Continue':'Start')+'</span>',id===state.world?'active':'');
+    }).join('')+'</div>');
+  for(const id of ['inn','home'])mini($('#preview-'+id).getContext('2d'),savedWorld(id));
+}
+function changeWorld(id,fresh=false){
+  if(!fresh)save();
+  if(!fresh&&saveFailed)return;
+  state=fresh?newWorld(id):savedWorld(id);
+  target.value='';message.value='';panel.close();$('main').className='';view.reset();commit();
+}
+function notesDialog(){
+  form('Story notes','NotebookText',sub('Shared story direction for AI turns in this world. For private facts, use the Memory tab of one character.')+
+    row(area('Author’s note','notes',state.notes,8)),d=>{
+      state.notes=d.notes.slice(0,1800);panel.close();commit();
+    });
+  $('[name=notes]').maxLength=1800;
+}
 function mapDialog(){
-  dialog('Bölge haritası','Map', '<canvas id="bigmap" width="128" height="128"></canvas>'+
-    sub('Her bölge 64 × 64 kare. Diğer bölgeler sen oraya varana kadar bekler.')+list(regions.map((r,i)=>
-      btn('go:'+i,icon(r.icon,22)+'<span><strong>'+r.name+'</strong><small>'+r.about+'</small></span><small class="push">'+(state.node===i?'Buradasın':'Hızlı seyahat')+'</small>',state.node===i?'active':'')).join('')));
+  dialog('Region map','Map', '<canvas id="bigmap" width="128" height="128"></canvas>'+
+    sub('Each region spans 64 × 64 tiles. Inactive regions are paused.')+list(nodes(state).map((r,i)=>
+      btn('go:'+i,icon(r.icon,22)+'<span><strong>'+r.name+'</strong><small>'+r.about+'</small></span><small class="push">'+(state.node===i?'You are here':'Fast travel')+'</small>',state.node===i?'active':'')).join('')));
+  if(state.world==='home'){
+    const guide=document.createElement('div');guide.className='roomguide';
+    guide.innerHTML='<h3>Walk to a room</h3>'+row(rooms.map(([name],i)=>btn('room:'+i,name)).join(''));
+    $('.content').append(guide);
+  }
   $('#bigmap').getContext('2d').drawImage($('#mini canvas'),0,0);
 }
 function orderDialog(){
   const cast=local(state);
-  dialog('Tur sırası','ListOrdered',sub('Satırları sürükle veya okları kullan. Sıra döngüseldir. Her tur senden sonra gelen karakterle devam eder.')+
+  dialog('Turn order','ListOrdered',sub('Drag or use the arrows. Each round starts with you and continues down the list, wrapping at the bottom.')+
     list(cast.map(a=>'<div class="item order" data-actor="'+a.id+'">'+icon('GripVertical')+face(a)+'<strong class="grow">'+esc(a.name)+'</strong>'+
-      btn('up:'+a.id,icon('ArrowUp'),'','Yukarı')+btn('down:'+a.id,icon('ArrowDown'),'','Aşağı')+'</div>').join('')));
+      btn('up:'+a.id,icon('ArrowUp'),'','Move up')+btn('down:'+a.id,icon('ArrowDown'),'','Move down')+'</div>').join('')));
   let drag;
   for(const el of panel.querySelectorAll('.order')){
     el.onpointerdown=e=>{
@@ -176,38 +229,84 @@ function reorder(ids){
 }
 function settingsDialog(){
   const o=state.options;
-  form('Ayarlar','Settings',row(check('Komşu bölgeleri silik göster','neighbors',o.neighbors)+check('Kare ızgarası','grid',o.grid)+check('Karakter isimleri','labels',o.labels))+
-    row(field('Durum kontrolü (tur, 0 kapalı)','interval',o.interval,'number'))+
-    '<hr>'+row(check('AI karakterleri etkinleştir','enabled',config.enabled))+
-    sub('OpenAI uyumlu sohbet sunucusu kullanılır. Her istek seçilen karakterin bilgilerini ve yakın geçmişini sunucuya gönderir. Sağlayıcı ücret alabilir. Bağlantı bilgileri bu sekmede tutulur.')+
-    row(field('API taban adresi','url',config.url,'url',240))+row(field('Model','model',config.model,'text',140))+
-    row(field('API anahtarı','key',config.key,'password',500))+
-    row(select('Tur başına en fazla istek','budget',[1,2,3,4,5].map(i=>[i,i]),o.budget))+
-    sub('Yerel mod temel hareket komutlarını ve hazır konuşmaları kullanır. Durum kontrolü, seçilen AI isteklerine dahildir.')+
-    row(btn('help',icon('CircleHelp')+' Yardım')+btn('reset',icon('RotateCcw')+' Yeni oyun','danger')+'<a class="push" href="/classic">Eski sürüm</a>'),d=>{
-      if(d.enabled&&!d.model.trim())throw Error('Model adını gir.');
-      if(d.url)endpoint(d.url);else if(d.enabled)throw Error('API taban adresi gerekli.');
-      if(config.key&&d.key===config.key&&d.url!==config.url)throw Error('Adres değişti. Önce eski anahtarı kaldır.');
-      config={enabled:!!d.enabled,url:d.url.trim(),model:d.model.trim(),key:d.key.trim()};
-      try{sessionStorage.setItem(settings,JSON.stringify(config))}catch{toast('Bağlantı yalnız bu sayfada tutulacak.')}
+  form('Settings','Settings',row('<h3>Model connection</h3>')+
+    row(check('Enable AI turns','enabled',config.enabled))+
+    row(select('Provider','provider',Object.entries(providers).map(([id,v])=>[id,v[0]]),config.provider))+
+    row(field('API base URL','url',config.url,'url',240))+
+    row(field('API key · this tab only','key',config.key,'password',500))+
+    row(field('Model ID','model',config.model,'text',180)+btn('models',icon('RefreshCw',15)+' Fetch models'))+
+    '<div id="modelList" hidden></div><div id="modelStatus" aria-live="polite"></div>'+
+    row(select('Requests per turn','budget',[1,2,3,4,5].map(i=>[i,i]),o.budget))+
+    '<div id="effort">'+select('Thinking effort','effort',[['default','Provider default'],['low','Low'],['medium','Medium'],['high','High']],config.effort)+
+    sub('Extra thinking can take longer and cost more. Only the final response enters play.')+'</div>'+
+    sub('AI sends notes, character context, observations and relevant memories to the selected provider. Requests can cost money. Use a trusted URL. Local mode needs no key.')+
+    '<hr>'+row(check('Show neighboring regions','neighbors',o.neighbors)+check('Tile grid','grid',o.grid)+check('Character names','labels',o.labels))+
+    row(field('Status check interval in turns (0 disables)','interval',o.interval,'number'))+
+    row(btn('help',icon('CircleHelp')+' Help')+btn('reset',icon('RotateCcw')+' Reset this world','danger')),d=>{
+      if(d.enabled&&!d.model.trim()&&!['horde','kobold'].includes(d.provider))throw Error('Choose a model.');
+      endpoint(d.url);
+      config={enabled:!!d.enabled,provider:d.provider,url:d.url.trim(),model:d.model.trim(),key:d.key.trim(),effort:d.effort};
+      try{sessionStorage.setItem(settings,JSON.stringify(config))}catch{toast('Connection kept for this page only.')}
       Object.assign(o,{grid:!!d.grid,labels:!!d.labels,neighbors:!!d.neighbors,interval:Math.max(0,Math.floor(+d.interval)),budget:+d.budget});
       panel.close();commit();
     });
+  const f=$('#panel form').elements, box=$('#modelList'),status=$('#modelStatus');
+  const showEffort=()=>$('#effort').hidden=!['openrouter','nano'].includes(f.provider.value);
+  showEffort();
+  f.url.oninput=()=>{f.key.value='';f.model.value='';box.hidden=true;status.textContent=''};
+  f.provider.onchange=()=>{f.url.value=providers[f.provider.value][1];f.url.oninput();showEffort()};
+  f.key.autocomplete='off';
+  const button=$('[data-do=models]');
+  button.onclick=async()=>{
+    const draft=Object.fromEntries(new FormData($('#panel form')));
+    status.textContent='Loading models…';button.disabled=true;box.hidden=true;
+    try{
+      const ids=await listModels(draft);
+      if(f.provider.value!==draft.provider||draft.url!==f.url.value||!box.isConnected)return;
+      const selected=ids.includes(f.model.value)?f.model.value:ids[0];
+      f.model.value=selected;
+      box.innerHTML=field('Filter models','filterModels','','search',120)+select('Available models','available',ids.map(id=>[id,id]),selected);
+      f.filterModels.oninput=()=>{
+        const filtered=ids.filter(id=>id.toLowerCase().includes(f.filterModels.value.toLowerCase()));
+        f.available.innerHTML=options(filtered.map(id=>[id,id]),f.model.value);
+        f.available.disabled=!filtered.length;
+        if(filtered.length)f.model.value=f.available.value;
+        status.textContent=filtered.length+' matching models.';
+      };
+      box.hidden=false;
+      f.available.onchange=()=>f.model.value=f.available.value;
+      status.textContent=ids.length+' models found.';
+    }catch(err){status.textContent=err.message.startsWith('Provider HTTP')?err.message:'Could not load models. Check URL, key and browser access.'}
+    finally{button.disabled=false}
+  };
 }
 function castDialog(){
-  dialog('Karakterler','Users',list(state.order.map(id=>{
+  dialog('Characters','Users',list(state.order.map(id=>{
     const a=state.people[id];
-    return btn('person:'+id,face(a)+'<span><strong>'+esc(a.name)+'</strong><small>'+regions[a.node].name+' · '+esc(a.mood)+'</small></span><span class="push">'+icon('ChevronRight')+'</span>');
-  }).join(''))+row(btn('newperson',icon('UserPlus')+' Yeni karakter','primary')+btn('order',icon('ListOrdered')+' Tur sırası')));
+    return btn('person:'+id,face(a)+'<span><strong>'+esc(a.name)+'</strong><small>'+locationName(state,a)+' · '+esc(a.mood)+'</small></span><span class="push">'+icon('ChevronRight')+'</span>');
+  }).join(''))+row(btn('newperson',icon('UserPlus')+' New character','primary')+btn('order',icon('ListOrdered')+' Turn order')));
 }
 function handle(action){
   const [cmd,id,k,v]=action.split(':');
   if(cmd==='close')return panel.close();
-  if(busy)return cmd==='end'?controller.abort():toast('Önce turun tamamlanmasını bekle.');
-  if(building&&['travel','cast','book','order','settings','person'].includes(cmd))return toast('Önce inşayı bitir.');
+  if(busy)return cmd==='end'?controller.abort():toast('Finish the current turn first.');
+  if(building&&['worlds','notes','travel','cast','book','order','settings','person'].includes(cmd))return toast('Finish building first.');
   const main=$('main');
   switch(cmd){
-    case 'map': main.className='';build(false);view.center(false);return;
+    case 'map': main.className='';build(false);view.reset();return;
+    case 'worlds':return worldDialog();
+    case 'world':return changeWorld(id);
+    case 'notes':return notesDialog();
+    case 'wrap':{
+      if(message.disabled)return;
+      const mark=id==='say'?'"':'*';
+      const start=message.selectionStart,end=message.selectionEnd;
+      if(message.value.length+2>message.maxLength)return;
+      message.setRangeText(mark+message.value.slice(start,end)+mark,start,end);
+      message.focus();message.setSelectionRange(start+1,end+1);
+      return;
+    }
+    case 'room':panel.close();return turn({action:'visit',room:rooms[+id][0]});
     case 'in':return view.scale(1.25);
     case 'out':return view.scale(.8);
     case 'center':return view.center();
@@ -216,7 +315,7 @@ function handle(action){
     case 'expand':main.classList.toggle('expanded');$('#log').scrollTop=$('#log').scrollHeight;break;
     case 'build':case 'done':main.classList.remove('expanded');return build(!building);
     case 'undo':{
-      const prev=undo.pop();if(!prev)return toast('Geri alınacak değişiklik yok.');
+      const prev=undo.pop();if(!prev)return toast('Nothing to undo.');
       state.edits[state.node][prev[0]]=prev[1];return commit();
     }
     case 'brush':brush=id;
@@ -224,13 +323,13 @@ function handle(action){
       return;
     case 'end':return turn();
     case 'settings':return settingsDialog();
-    case 'reset':return dialog('Yeni oyun','RotateCcw',sub('Bu oyunun yerel kaydı ve katalog düzenlemeleri silinecek. Devam edilsin mi?')+row(btn('close','Vazgeç')+btn('confirmreset','Yeni oyun başlat','danger')));
-    case 'confirmreset':state=newWorld();message.value='';target.value='';main.className='';panel.close();view.center(false);return commit();
+    case 'reset':return dialog('New game','RotateCcw',sub('Reset this world, including its memories and catalog edits? Your other world will be kept.')+row(btn('close','Cancel')+btn('confirmreset','Reset world','danger')));
+    case 'confirmreset':return changeWorld(state.world,true);
     case 'travel':return mapDialog();
     case 'go':{
       panel.close();
-      if(+id!==state.node&&!travel(state,+id))return toast('Geçiş yapılamadı.');
-      view.center(false);return commit();
+      if(+id!==state.node&&!travel(state,+id))return toast('Travel failed.');
+      view.reset();return commit();
     }
     case 'stand':panel.close();return turn({action:'stand'});
     case 'walk':case 'toggle':panel.close();return turn({action:cmd,x:+id,y:+k});
@@ -253,11 +352,11 @@ function handle(action){
       const a=state.people[id];a.locked[k]=!a.locked[k];commit();return profile(id,k==='clothes'?2:0);
     }
     case 'fill':return autoFill(id,k);
-    case 'help':return dialog('Nasıl oynanır?','CircleHelp',
-      '<h3>Hareket</h3>'+sub('Boş bir kareye dokun veya WASD ve yön tuşlarını kullan. Hareket, konuşma ve bekleme birer tur ilerletir. Her adım ve kapı açma 1 AP harcar. Uzak hedefe gitmek için Devam et butonuna bas. Yeni bir hedef rotayı değiştirir.')+
-      '<h3>Konuşma</h3>'+sub('Bir karaktere dokunup Konuş seçeneğini kullan veya mesajda ismini yaz. “Alice, yanıma gel”, “Biraz uzaklaş”, “Masada yemek yiyelim” ve “Hadi dışarı çıkalım” komutlarını dene. Ses dokuz kareye ulaşır. Kapılar ve duvarlar sesi keser.')+
-      '<h3>Harita ve sıra</h3>'+sub('Haritayı sürükle. Mini haritadan hızlı seyahat edebilirsin. Tur sayacına basarak sırayı düzenle. Boşluk tuşu turu bitirir. İnşa menüsünde önce malzemeyi sonra kareyi seç. Sil aracı mobilyayı veya duvarı kaldırır.')+
-      '<h3>Kayıt</h3>'+sub('Bu tarayıcıda tek otomatik kayıt tutulur. Sekme kapanınca API bağlantısı sıfırlanır. Karakter profilindeki dişli, eksik bilgileri yerel eşleştirmeyle veya açık olan modelle tamamlar.'));
+    case 'help':return dialog('How to play','CircleHelp',
+      '<h3>Words and actions</h3>'+sub('Select someone or use their name. Put speech in double quotes. Describe actions in plain text or between asterisks. Try: *You open your arms.* “Alice, come hug me.” Or type: I walk to Alice.')+
+      '<h3>Movement</h3>'+sub('Tap an empty tile, use WASD or the arrow keys. Walking one tile or opening a door costs 1 AP. Choose Continue to finish a longer route. A new message or destination replaces your plan.')+
+      '<h3>Worlds and turns</h3>'+sub('Use Worlds to switch saves. Pan by dragging. The mini map opens travel and room controls. Tap the turn counter to change the order. Space waits a turn. In Build, pick a category, then an object, then a tile.')+
+      '<h3>Characters</h3>'+sub('Change feelings in Mind. Lock a relationship to prevent automatic edits. Use Memory to pin lasting facts. The gear fills gaps using local matching or an extra AI request.'));
   }
 }
 document.addEventListener('click',e=>{
@@ -265,7 +364,7 @@ document.addEventListener('click',e=>{
   if(el)handle(el.dataset.do);
   else if(e.target.matches('#log img[data-id]'))handle('person:'+e.target.dataset.id);
 });
-$('#chat').onsubmit=e=>{e.preventDefault();if(message.value.trim())turn({say:message.value,target:target.value})};
+$('#chat').onsubmit=e=>{e.preventDefault();if(message.value.trim())turn({text:message.value,target:target.value})};
 window.onkeydown=e=>{
   if(panel.open||e.ctrlKey||e.altKey||e.metaKey||/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;
   if(e.key==='Escape'){if(building)build(false);$('main').className='';return}
@@ -277,13 +376,13 @@ window.onkeydown=e=>{
   if(q){e.preventDefault();tap({x:player().x+q[0],y:player().y+q[1]})}
 };
 
-const catalogs={perks:'Perkler',effects:'Durum etkileri',clothes:'Kıyafetler'};
+const catalogs={perks:'Perks',effects:'Status effects',clothes:'Clothing'};
 const tabbar=(items,index,action)=>'<div class="tabs">'+items.map(([key,name])=>btn(action+key,name,String(key)===String(index)?'active':'')).join('')+'</div>';
-const symbols={head:'Crown',neck:'Gem',body:'Shirt',coat:'Shirt',hands:'Hand',belt:'Ribbon',legs:'Shirt',feet:'Footprints',ring:'CircleDot'};
+const symbols={vest:'Shirt',lining:'Ribbon',underwear:'Ribbon',head:'Crown',neck:'Gem',body:'Shirt',coat:'Shirt',hands:'Hand',belt:'Ribbon',legs:'Shirt',feet:'Footprints',ring:'CircleDot'};
 function newPerson(){
   const looks=colors.map((_,i)=>'<label style="min-width:38px;flex:0">'+face({id:'',look:i,name:''})+'<input type="radio" name="look" value="'+i+'" '+(!i?'checked':'')+'></label>').join('');
-  form('Yeni karakter','UserPlus',row(field('Ad','name','','text',24))+row(looks)+row(area('Karakter tanımı','raw','')),d=>{
-    if(!d.name.trim())throw Error('Bir isim gir.');
+  form('New character','UserPlus',row(field('Name','name','','text',24))+row(looks)+row(area('Character description','raw','')),d=>{
+    if(!d.name.trim())throw Error('Enter a name.');
     const p=player(), id=crypto.randomUUID();
     for(let r=1;r<=12;r++)for(let x=p.x-r;x<=p.x+r;x++)for(let y=p.y-r;y<=p.y+r;y++){
       if(walkable(state,x,y,p)&&!occupant(state,x,y)&&!tile(state,x,y).obj){
@@ -291,16 +390,16 @@ function newPerson(){
         state.order.push(id);commit();return profile(id);
       }
     }
-    throw Error('Yakınında boş bir kare yok.');
-  },'Karakter ekle');
+    throw Error('No nearby tile is free.');
+  },'Add character');
 }
 function profile(id,tab=0){
   const a=state.people[id],c=state.catalog;
-  const tabs=tabbar(Object.entries(['Genel','Ruh hâli','Görünüm','Hafıza','Ham metin']),tab,'person:'+id+':');
+  const tabs=tabbar(Object.entries(['Overview','Mind','Outfit','Memory','Raw']),tab,'person:'+id+':');
   function heading(key,title,actions=''){
     return row('<h3 class="grow">'+title+'</h3>'+actions+
-      btn('lock:'+id+':'+key,icon(a.locked[key]?'Lock':'LockOpen',15),a.locked[key]?'active':'','Otomatik düzenleme kilidi')+
-      btn('fill:'+id+':'+key,icon('Settings',16),'','Eksikleri tamamla'));
+      btn('lock:'+id+':'+key,icon(a.locked[key]?'Lock':'LockOpen',15),a.locked[key]?'active':'','Lock automatic updates')+
+      btn('fill:'+id+':'+key,icon('Settings',16),'','Fill missing details'));
   }
   function group(key,body=false){
     const items=a[key].filter(e=>key!=='perks'||!!c.perks[e.id].body===body);
@@ -308,42 +407,64 @@ function profile(id,tab=0){
       const def=c[key][e.id],tier=def.levels?.length?' '+tiers[e.tier-1]:'';
       const text=def.name+tier;
       return '<button class="chip" style="--tone:'+def.color+'" title="'+esc(def.desc)+'" data-do="entry:'+id+':'+key+':'+e.id+'">'+esc(text)+
-        '<small>'+esc(e.mode||e.left+' tur')+'</small></button>';
+        '<small>'+esc(e.mode||e.left+' turns')+'</small></button>';
     }).join('');
-    return heading(key,body?'Fiziksel özellikler':catalogs[key],btn('entry:'+id+':'+key+':'+(body?'physical':'add'),icon('Plus',16),'','Ekle'))+
-      row(chips||'<small>Henüz eklenmedi</small>');
+    return heading(key,body?'Physical traits':catalogs[key],btn('entry:'+id+':'+key+':'+(body?'physical':'add'),icon('Plus',16),'','Add'))+
+      row(chips||'<small>None yet</small>');
   }
   let html='';
   if(tab===0){
-    html=row(face(a)+'<div class="grow"><strong>'+esc(a.name)+'</strong><br><small>'+regions[a.node].name+' · '+a.x+', '+a.y+' · '+range(a)+' AP</small></div>'+
-      (a.node===state.node&&a!==player()?btn('talk:'+id,icon('MessageCircle',16)+' Konuş','primary'):''))+
-      '<hr>'+heading('profile','Kimlik',btn('edit:'+id+':profile',icon('Pencil',15),'','Düzenle'))+
-      sub('Yaş '+(a.age||'—')+' &nbsp; · &nbsp; Boy '+(a.height||'—')+' cm &nbsp; · &nbsp; Kilo '+(a.weight||'—')+' kg')+
+    html=row(face(a)+'<div class="grow"><strong>'+esc(a.name)+'</strong><br><small>'+locationName(state,a)+' · '+a.x+', '+a.y+' · '+range(a)+' AP</small></div>'+
+      (a.node===state.node&&a!==player()?btn('talk:'+id,icon('MessageCircle',16)+' Talk','primary'):''))+
+      '<hr>'+heading('profile','Identity',btn('edit:'+id+':profile',icon('Pencil',15),'','Edit'))+
+      sub('Age '+(a.age||'—')+' &nbsp; · &nbsp; Height '+(a.height||'—')+' cm &nbsp; · &nbsp; Weight '+(a.weight||'—')+' kg')+
       '<hr>'+group('perks')+'<hr>'+group('effects');
-    if(a.seated&&a===player())html+=row(btn('stand','Ayağa kalk'));
+    if(a.seated&&a===player())html+=row(btn('stand','Stand up'));
   } else if(tab===1){
     const partners=state.order.filter(v=>v!==id).map(v=>[v,state.people[v].name]);
-    html=row('<h3 class="grow">'+esc(a.mood)+'</h3>'+btn('edit:'+id+':mind',icon('Pencil',16)+' Düzenle'))+
-      '<h3>Hedef</h3>'+sub(esc(a.goal||'Belirlenmedi'))+'<h3>Motivasyon</h3>'+sub(esc(a.motivation||'Belirlenmedi'))+
-      '<hr>'+row(select('Şu kişiye karşı hisleri','other',partners,partners[0][0]))+'<div id="bonds"></div>';
+    html=row('<h3 class="grow">'+esc(a.mood)+'</h3>'+btn('edit:'+id+':mind',icon('Pencil',16)+' Edit'))+
+      '<h3>Goal</h3>'+sub(esc(a.goal||'Not set'))+'<h3>Motivation</h3>'+sub(esc(a.motivation||'Not set'))+
+      '<hr>'+row(select('Feelings toward','other',partners,partners[0][0]))+'<div id="bonds"></div>';
   }else if(tab===2){
-    html=group('perks',true)+'<hr>'+heading('clothes','Kıyafetler')+
+    html=group('perks',true)+'<hr>'+heading('clothes','Clothing')+
       '<div class="gear">'+Object.entries(slots).map(([slot,name])=>{
         const item=c.clothes[a.gear[slot]];
-        return btn('entry:'+id+':clothes:'+slot,icon(symbols[slot],23)+'<small>'+name+'</small>'+esc(item?.name||'Boş'),'',item?.desc||name);
+        return btn('entry:'+id+':clothes:'+slot,icon(symbols[slot],23)+'<small>'+name+'</small>'+esc(item?.name||'Empty'),'',item?.desc||name);
       }).join('')+'</div>';
   }else if(tab===3){
-    html=sub('Bu karakterin tanık olduğu son 32 olay.')+(a.memory.length?logRows(a.memory):sub('Henüz bir anısı yok.'));
+    html='<form id="longterm">'+row(area('Pinned facts · always included','pins',a.pins,3))+
+      row(submit('Save memory'))+'</form><hr><h3>Remembered facts</h3>'+
+      (a.facts.length?a.facts.slice().reverse().map(f=>'<p><small>Turn '+f.turn+'</small> '+esc(f.text)+'</p>').join(''):sub('No facts yet.'))+
+      '<hr><h3>Recent observations</h3>'+logRows(a.memory);
   }else{
-    html='<form id="raw">'+row(area('Ham karakter tanımı','raw',a.raw,9))+row(check('Model bağlamına ve otomatik düzenlemeye dahil et','include',a.include))+row(submit())+'</form>';
+    html='<form id="raw">'+row(area('Raw character description','raw',a.raw,9))+row(check('Include in model context and auto-fill','include',a.include))+row(submit())+'</form>';
   }
   dialog(a.name,'UserRound',html,tabs);
   if(tab===1){
     const sel=$('[name=other]');
     sel.onchange=()=>{
-      const values=relation(a,sel.value);
-      $('#bonds').innerHTML=dimensions.map((name,i)=>'<div class="meter"><span>'+name+'</span><progress max="100" value="'+values[i]+'"></progress>'+values[i]+'</div>').join('');
+      const other=sel.value,key='bond:'+other,values=relation(a,other).slice();
+      $('#bonds').innerHTML=dimensions.map((name,i)=>'<div class="meter"><span>'+name+'</span>'+
+        '<input aria-label="'+name+'" type="range" min="0" max="100" value="'+values[i]+'">'+
+        '<input aria-label="'+name+' value" type="number" min="0" max="100" value="'+values[i]+'"></div>').join('')+
+        row(check('Lock this relationship','bondLock',a.locked[key]))+
+        sub('Changes save immediately. Only this character’s feelings toward the selected person are affected.');
+      for(const [i,el] of [...panel.querySelectorAll('.meter')].entries()){
+        const [slider,num]=el.querySelectorAll('input');
+        const update=()=>{
+          values[i]=+slider.value;num.value=slider.value;
+          a.relations[other]=values.slice();save();
+        };
+        slider.oninput=update;
+        num.oninput=()=>{if(num.value!==''){slider.value=num.value;update()}};
+        num.onblur=update;
+      }
+      $('[name=bondLock]').onchange=e=>{a.locked[key]=e.target.checked;save()};
     };sel.onchange();
+  }
+  if(tab===3){
+    $('[name=pins]').maxLength=2000;
+    $('#longterm').onsubmit=e=>{e.preventDefault();a.pins=e.target.elements.pins.value;commit();profile(id,3)};
   }
   if(tab===4)$('#raw').onsubmit=e=>{
     e.preventDefault();
@@ -353,18 +474,18 @@ function profile(id,tab=0){
 }
 function editPerson(id,section){
   const a=state.people[id],identity=section==='profile';
-  const html=identity?row(field('Ad','name',a.name,'text',24))+row(field('Yaş','age',a.age,'number')+field('Boy (cm)','height',a.height,'number')+field('Kilo (kg)','weight',a.weight,'number')):
-    row(field('Ruh hâli','mood',a.mood))+row(area('Hedef','goal',a.goal,3))+row(area('Motivasyon','motivation',a.motivation,3));
+  const html=identity?row(field('Name','name',a.name,'text',24))+row(field('Age','age',a.age,'number')+field('Height (cm)','height',a.height,'number')+field('Weight (kg)','weight',a.weight,'number')):
+    row(field('Mind','mood',a.mood))+row(area('Goal','goal',a.goal,3))+row(area('Motivation','motivation',a.motivation,3));
   form(a.name,'Pencil',html,d=>{
-    if(identity&&(!d.name.trim()||['age','height','weight'].some(k=>d[k]&&!(+d[k]>0&&+d[k]<1000))))throw Error('Adı ve sayısal değerleri kontrol et.');
+    if(identity&&(!d.name.trim()||['age','height','weight'].some(k=>d[k]&&!(+d[k]>0&&+d[k]<1000))))throw Error('Check the name and numeric values.');
     Object.assign(a,d);commit();profile(id,identity?0:1);
   });
 }
 async function autoFill(id,section){
   const a=state.people[id];
-  if(a.locked[section]){$('.error').textContent='Otomatik düzenleme kilitli.';return}
+  if(a.locked[section]){$('.error').textContent='Automatic updates are locked.';return}
   const marker=$('.error');
-  marker.textContent=config.enabled?'Modelden öneri alınıyor…':'Eşleşme aranıyor…';
+  marker.textContent=config.enabled?'Asking the model…':'Matching…';
   const abort=new AbortController();
   const stop=()=>abort.abort();
   panel.addEventListener('close',stop,{once:true});
@@ -373,8 +494,8 @@ async function autoFill(id,section){
     const count=await fill(config,state,snapshot,section,abort.signal);
     if(!marker.isConnected||abort.signal.aborted)return;
     if(count){Object.assign(a,snapshot);commit();profile(id,section==='clothes'?2:0)}
-    $('.error').textContent=count?count+' eksik bilgi tamamlandı.':'Yeni eşleşme bulunamadı.';
-  }catch{marker.textContent='Otomatik düzenleme başarısız. Bağlantıyı kontrol et.'}
+    $('.error').textContent=count?count+' fields filled.':'No new matches.';
+  }catch{marker.textContent='Auto-fill failed. Check your connection.'}
   finally{panel.removeEventListener('close',stop)}
 }
 function editEntry(id,kind,which){
@@ -384,19 +505,19 @@ function editEntry(id,kind,which){
   const body=which==='physical'||!!defs[current]?.body;
   const valid=Object.entries(defs).filter(([k,o])=>gear?o.slot===which:
     (!perk||!!o.body===body)&&(current?k===current:!a[kind].some(e=>e.id===k)));
-  if(!valid.length)return dialog(catalogs[kind],'BookOpen',sub('Eklenebilecek başka kayıt yok.')+row(btn('book:'+kind,'Kataloğu aç')+btn('person:'+id+':'+(body||gear?2:0),'Geri')));
+  if(!valid.length)return dialog(catalogs[kind],'BookOpen',sub('No more entries to add.')+row(btn('book:'+kind,'Open catalog')+btn('person:'+id+':'+(body||gear?2:0),'Back')));
   const pairs=valid.map(([k,o])=>[k,o.name]);
-  form(gear?slots[which]:catalogs[kind],'Pencil',row(select('Seçim','item',pairs,current))+'<div id="hint"></div>'+
-    (perk?row(select('Durum','mode',modes.map(m=>[m,m]),old?.mode)+select('Seviye','tier',tiers.map((t,i)=>[i+1,t]),old?.tier))+
-      sub('Active özelliği benimser. Hidden farkında olmadan yaşar. Resisted özelliğine karşı koyar.'):
-      gear?'':row(field('Kalan tur','left',old?.left||1,'number')))+
-    (current?row(btn('remove:'+id+':'+kind+':'+which,'Kaldır','danger')):''),d=>{
+  form(gear?slots[which]:catalogs[kind],'Pencil',row(select('Item','item',pairs,current))+'<div id="hint"></div>'+
+    (perk?row(select('Mode','mode',modes.map(m=>[m,m]),old?.mode)+select('Tier','tier',tiers.map((t,i)=>[i+1,t]),old?.tier))+
+      sub('Active means accepted. Hidden means unconscious. Resisted means consciously opposed.'):
+      gear?'':row(field('Remaining turns','left',old?.left||1,'number')))+
+    (current?row(btn('remove:'+id+':'+kind+':'+which,'Remove','danger')):''),d=>{
       if(gear)a.gear[which]=d.item;
       else if(perk){
         const val={id:d.item,mode:d.mode,tier:defs[d.item].levels.length?+d.tier:1};
         if(old)Object.assign(old,val);else a.perks.push(val);
       }else{
-        if(+d.left<1||+d.left>9999)throw Error('Süre 1–9999 tur olmalı.');
+        if(+d.left<1||+d.left>9999)throw Error('Duration must be 1–9999 turns.');
         if(old)old.left=+d.left;else addEffect(state,a,d.item,+d.left);
       }
       commit();profile(id,body||gear?2:0);
@@ -418,32 +539,32 @@ function removeEntry(id,k,v){
 }
 function catalog(kind='perks'){
   const defs=state.catalog[kind];
-  dialog('Katalog','BookOpen',row('<input aria-label="Ara" placeholder="Katalogda ara…" id="search">'+btn('editdef:'+kind,icon('Plus',16)+' Ekle','primary'))+
+  dialog('Catalog','BookOpen',row('<input aria-label="Search" placeholder="Search catalog…" id="search">'+btn('editdef:'+kind,icon('Plus',16)+' Add','primary'))+
     '<div class="list" id="results"></div>',tabbar(Object.entries(catalogs),kind,'book:'));
   const search=$('#search');
   search.oninput=()=>{
     const matches=Object.entries(defs).filter(([,o])=>fold(o.name+' '+o.desc).includes(fold(search.value)));
     $('#results').innerHTML=matches.map(([id,o])=>btn('editdef:'+kind+':'+id,
-      '<div class="grow"><strong style="color:'+o.color+'">'+esc(o.name)+(o.levels?.length?' · I–V':'')+(o.slot?' · '+slots[o.slot]:'')+(o.duration?' · '+o.duration+' tur':'')+'</strong><small>'+esc(o.desc)+'</small></div>'+icon('Pencil',15))).join('')||sub('Eşleşme bulunamadı.');
+      '<div class="grow"><strong style="color:'+o.color+'">'+esc(o.name)+(o.levels?.length?' · I–V':'')+(o.slot?' · '+slots[o.slot]:'')+(o.duration?' · '+o.duration+' turns':'')+'</strong><small>'+esc(o.desc)+'</small></div>'+icon('Pencil',15))).join('')||sub('No matches.');
   };search.oninput();
 }
 function editDefinition(kind,id){
   const defs=state.catalog[kind],o=defs[id]||{color:'#eac37d',duration:4},perk=kind==='perks';
-  form(catalogs[kind],'BookOpen',row(field('Ad','name',o.name,'text',40)+field('Renk','color',o.color,'color'))+
-    row(area('Açıklama','desc',o.desc,3))+(perk?row(check('Fiziksel özellik','body',o.body)+check('Seviyeli','leveled',o.levels?.length))+
-      '<div id="levels" class="list">'+tiers.map((t,i)=>field('Seviye '+t,'l'+i,o.levels?.[i],'text',180)).join('')+'</div>':
-      kind==='effects'?row(field('Varsayılan tur','duration',o.duration,'number')):
-      row(select('Kıyafet yuvası','slot',Object.entries(slots),o.slot))),d=>{
+  form(catalogs[kind],'BookOpen',row(field('Name','name',o.name,'text',40)+field('Color','color',o.color,'color'))+
+    row(area('Description','desc',o.desc,3))+(perk?row(check('Physical trait','body',o.body)+check('Tiered','leveled',o.levels?.length))+
+      '<div id="levels" class="list">'+tiers.map((t,i)=>field('Tier '+t,'l'+i,o.levels?.[i],'text',180)).join('')+'</div>':
+      kind==='effects'?row(field('Default turns','duration',o.duration,'number')):
+      row(select('Clothing slot','slot',Object.entries(slots),o.slot))),d=>{
       const def={name:d.name.trim(),desc:d.desc.trim(),color:d.color};
-      if(!def.name||!def.desc)throw Error('Ad ve açıklama gerekli.');
+      if(!def.name||!def.desc)throw Error('Name and description are required.');
       if(perk){
         def.body=!!d.body;def.levels=d.leveled?tiers.map((_,i)=>d['l'+i].trim()):[];
-        if(def.levels.some(v=>!v))throw Error('Her seviyenin anlamını gir.');
+        if(def.levels.some(v=>!v))throw Error('Describe each tier.');
       }else if(kind==='effects'){
         def.duration=+d.duration;
-        if(!Number.isInteger(def.duration)||def.duration<1||def.duration>9999)throw Error('Süre 1–9999 tur olmalı.');
+        if(!Number.isInteger(def.duration)||def.duration<1||def.duration>9999)throw Error('Duration must be 1–9999 turns.');
       }else{
-        if(o.slot&&d.slot!==o.slot&&Object.values(state.people).some(a=>a.gear[o.slot]===id))throw Error('Önce bu kıyafeti karakterlerden çıkar.');
+        if(o.slot&&d.slot!==o.slot&&Object.values(state.people).some(a=>a.gear[o.slot]===id))throw Error('Unequip this item before moving its slot.');
         def.slot=d.slot;
       }
       defs[id||crypto.randomUUID()]=def;commit();catalog(kind);
@@ -456,5 +577,6 @@ function editDefinition(kind,id){
 
 // Initial render. The inn opens framed around the common room.
 if(!saveFailed)save();
+else toast('Could not load the previous save. Check browser storage.');
 render();
-if(state.turn>1)view.center();
+view.reset();

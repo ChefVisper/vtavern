@@ -1,3 +1,4 @@
+import {furniture} from './furniture.js';
 import {noise,tile,local,SIZE,regions} from './world.js';
 
 const N=24,ink='#211c25', shadow='#170f1985';
@@ -170,6 +171,7 @@ export function texture(name,seed=0,join=0){
       }
     }
   } else if(name==='stall'){for(let x=0;x<24;x+=6){r(x,0,6,22,x%12?'#b3403c':'#e5c68e');r(x,17,6,4,'#48142655')}}
+  else furniture(name,r,wood,seed);
   cache.set(tag,c);return c;
 }
 export function drawTerrain(ctx,s,x,y,n,left,top,size,lights){
@@ -186,7 +188,7 @@ export function drawTerrain(ctx,s,x,y,n,left,top,size,lights){
   join=['bar','table'].includes(obj)?Number(match(-1,0)?.obj===obj)+2*Number(match(1,0)?.obj===obj):0;
   ctx.fillStyle='#120e193e';ctx.fillRect(left+1,top+size*.3,size,size*.79);
   ctx.drawImage(texture(obj,seed,join),left,top,size,size);
-  if(['hearth','lamp','fire'].includes(obj)||obj==='table'&&!(join&1)||obj==='bar'&&seed%3===1)
+  if(['hearth','lamp','light','fire'].includes(obj)||obj==='table'&&!(join&1)||obj==='bar'&&seed%3===1)
     lights.push([left+size*.5,top+size*.45,obj==='hearth'||obj==='fire'?3.3:2.3]);
 }
 export function mini(ctx,s){
@@ -194,7 +196,7 @@ export function mini(ctx,s){
   for(let y=0;y<SIZE;y++)for(let x=0;x<SIZE;x++){
     const t=tile(s,x,y);
     ctx.fillStyle=({wall:'#82808a',door:'#f4c793',tree:'#1f302e',window:'#8ea7b9',shelf:'#86726b',lamp:'#f7bb65'})[t.obj]||
-      ({grass:'#37423f',floor:'#9c7251',stone:'#797573',rug:'#ab4c40'})[t.terrain];
+      ({grass:'#37423f',floor:'#9c7251',stone:'#797573',rug:'#ab4c40',runner:'#4e8994',parquet:'#ad7f56',ceramic:'#afa295'})[t.terrain];
     ctx.fillRect(x*z,y*z,z,z);
   }
   for(const a of local(s)){
