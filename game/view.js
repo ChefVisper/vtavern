@@ -153,7 +153,11 @@ export function viewport(board,get,tap){
   };
   board.onwheel=e=>{e.preventDefault();scale(e.deltaY<0?1.25:.8)};
   new ResizeObserver(lazy).observe(board);
-  return {reset,center,scale,draw,refresh(editing){
+  return {reset,center,scale,draw,framePair(a,b){
+    // Leave space for the activity card above the two name labels.
+    cx=(a.x+b.x+1)/2;cy=(a.y+b.y+1)/2-Math.min(2,38/z);
+    draw();
+  },refresh(editing){
     building=editing;mini(miniCtx,get());draw();
   },follow(){
     const a=playerOf(get());

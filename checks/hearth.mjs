@@ -454,3 +454,172 @@ test('switching control across regions leaves characters at their original posit
   assert.deepEqual({x:p.x,y:p.y,node:p.node},start);
   await advance(s);assert.equal(distance(p,alice),1);
 });
+import {activityState,session,endActivity} from '../game/interactions.js';
+import {optionsFrom,prepare} from '../game/generation.js';
+import {generateDefinition} from '../game/definitions.js';
+
+test('a heard recall changes direction before another step and never completes the old goal',async()=>{
+  for(const command of ['Geri gel','Come back here']){
+    const s=newWorld('home'),{p,alice}=s.people;
+    const original=alice.goal;
+    await advance(s,{say:'Banyoya git',target:'alice'});
+    assert.equal(alice.plan.room,'Bathroom');
+    await advance(s,{say:command},async(_s,a)=>{
+      assert.equal(a,alice);
+      assert.equal(perception(s,a,true,false).latestInstruction,'recall');
+      return {action:'wait',say:'Okay.'};
+    });
+    assert.equal(alice.task,null);assert.equal(alice.plan,null);
+    assert.equal(alice.goal,original);assert.equal(distance(p,alice),1);
+    assert.ok(!alice.memory.some(e=>e.text.includes('arrives in Bathroom')));
+    assert.ok(!alice.facts.some(e=>e.text.includes('Bathroom — completed')));
+  }
+});
+test('orders can change twice in a turn and a stop has no extra movement',async()=>{
+  const s=newWorld('home'),a=s.people.alice;
+  act(s,{say:'Go to the bathroom',target:'alice'});
+  act(s,{say:'Hadi mutfağa gidelim',target:'alice'});
+  await advance(s);assert.equal(a.plan.room,'Kitchen');
+  const previous=[a.x,a.y];
+  await advance(s,{say:'Stop here',target:'alice'});
+  assert.deepEqual([a.x,a.y],previous);assert.ok(!a.plan);assert.ok(!a.task);
+});
+test('an unheard change does not overwrite a plan, an actor can reconsider without a new order',async()=>{
+  const s=newWorld('home'),a=s.people.alice;
+  await advance(s,{say:'Banyoya git',target:'alice'});
+  Object.assign(s.people.p,{x:45,y:36});
+  act(s,{say:'Geri gel',target:'alice'});
+  assert.equal(s.pending.alice,undefined);
+  await advance(s);assert.equal(a.plan.room,'Bathroom');
+  const previous=[a.x,a.y];s.options.budget=2;
+  await advance(s,{},async(_,actor)=>actor===a?{action:'cancel'}:{action:'wait'});
+  assert.deepEqual([a.x,a.y],previous);assert.ok(!a.plan);assert.ok(!a.task);
+});
+test('a thumb wrestling session needs cardinal contact and lasts across reload, control and rounds',async()=>{
+  let s=newWorld('home');
+  act(s,{text:'*Alice ile parmak güreşi yapıyorsun*'});
+  assert.equal(distance(s.people.p,s.people.alice),1);
+  assert.deepEqual(activityState(s,s.people.p),{status:'active',name:'Thumb Wrestling',with:'alice',turns:1});
+  assert.equal(perception(s,s.people.alice,true,false).activity.with,'p');
+  await advance(s);
+  s=upgrade(JSON.parse(JSON.stringify(s)));
+  const {alice,p}=s.people;
+  for(let i=2;i<=6;i++){
+    await advance(s);
+    assert.equal(session(s,alice).turns,i);
+    assert.equal(distance(alice,p),1);assert.ok(!alice.plan);
+  }
+  assert.ok(alice.memory.some(e=>e.text.includes('pin the other thumb')));
+  assert.ok(control(s,'alice'));assert.equal(activityState(s,alice).with,'p');
+  assert.ok(endActivity(s,alice));
+  assert.equal(activityState(s,p).status,'ended');assert.equal(activityState(s,p).turns,6);
+  assert.ok(!endActivity(s,alice));assert.equal(session(s,p),undefined);
+  await advance(s);
+  assert.equal(perception(s,p,false,false).activity.status,'ended');
+});
+test('approaching does not count as playing, blocked contact fails, movement ends contact immediately',async()=>{
+  const s=newWorld(),{alice,p}=s.people;
+  addEffect(s,p,'leg',1);
+  act(s,{text:'*I thumb wrestle with Alice.*'});
+  assert.equal(activityState(s,p).status,'approaching');assert.equal(activityState(s,p).turns,0);
+  assert.ok(!session(s,alice));
+  await advance(s);act(s,{action:'continue'});
+  assert.equal(distance(p,alice),1);assert.equal(activityState(s,p).status,'active');
+  act(s,{action:'away',target:'alice'});
+  assert.equal(activityState(s,p).status,'ended');
+  assert.equal(activityState(s,alice).reason,'moved apart');
+  const b=newWorld();Object.assign(b.people.alice,{x:31,y:33});
+  for(const [dx,dy] of dirs)paint(b,32+dx,34+dy,'wall');
+  act(b,{text:'*I thumb wrestle with Alice.*'});
+  assert.equal(activityState(b,b.people.p).status,'failed');
+  assert.ok(!session(b,b.people.alice));
+});
+test('undo and retry preserve sessions, removal and travel clean them up',async()=>{
+  let s=newWorld();
+  const h=new Timeline(s);
+  act(s,{text:'*I thumb wrestle with Alice.*'});h.save(s,'message');
+  await advance(s);h.save(s,'round');
+  s=h.retry(s);await advance(s);h.save(s,'retry');
+  assert.equal(session(s,s.people.alice).turns,1);
+  assert.ok(removeActor(s,'alice'));h.save(s);
+  assert.equal(s.activities.length,0);
+  s=h.jump(s,h.at-1);assert.equal(s.activities.length,1);
+  travel(s,2);assert.equal(s.activities.length,0);
+});
+test('a model can name a novel activity, maintain it and end it, with the actual state in its prompt',async t=>{
+  const s=newWorld('home'),{alice,p}=s.people;
+  let response={action:'interact',target:'p',label:'Ribbon Weaving'};
+  let payload;
+  t.mock.method(globalThis,'fetch',async(_url,init)=>{
+    payload=JSON.parse(JSON.parse(init.body).messages[1].content);
+    return Response.json({choices:[{message:{content:JSON.stringify(response)}}]});
+  });
+  const model=(state,a,asked,check)=>choose({url:'https://example.invalid'},state,a,asked,check,new AbortController().signal);
+  await advance(s,{text:'*I weave a ribbon with Alice.*'},model);
+  assert.equal(session(s,p).name,'Ribbon Weaving');assert.equal(distance(p,alice),1);
+  response={action:'wait',say:'Over the blue strand.'};await advance(s,{},model);
+  assert.equal(payload.activity.turns,2);assert.equal(payload.activity.name,'Ribbon Weaving');
+  response={action:'end',say:'That will hold.'};await advance(s,{},model);
+  assert.ok(!session(s,p));assert.equal(activityState(s,alice).status,'ended');
+  response={action:'interact',target:'mira',label:'Weaving'};
+  await assert.rejects(model(s,alice,false,false));
+});
+test('template editing, sampling, context reduction and exact request inspection',async t=>{
+  const s=newWorld('home'),a=s.people.alice;
+  act(s,{text:'*Alice ile parmak güreşi yapıyorsun*'});
+  const v=perception(s,a,true,false);
+  v.history=Array.from({length:18},(_,i)=>({text:i+' '+('detail '.repeat(80))}));
+  const c={provider:'openrouter',model:'mock',key:'secret-value',url:'https://example.invalid',
+    generation:optionsFrom({systemPrompt:'Stay in character.',rawPrompt:'World\n{{scene}}\nNow reply.',context:'2300',maxTokens:'320',temperature:'0',top_p:'.8',top_k:'44',seed:'0',rep_pen:1.1,stops:'STOP\nFIN'})};
+  const out=prepare(c,'',v,true);
+  assert.ok(out.trimmed);assert.ok(out.tokens+out.output<=out.limit);
+  assert.equal(v.history.length,18);assert.equal(out.view.history.at(-1).text,v.history.at(-1).text);
+  assert.equal(out.body.messages[0].content,'Stay in character.');
+  assert.equal(JSON.parse(out.body.messages[1].content.split('\n')[1]).activity.name,'Thumb Wrestling');
+  assert.deepEqual(out.body.stop,['STOP','FIN']);assert.equal(out.body.max_tokens,320);
+  assert.equal(out.body.repetition_penalty,1.1);assert.equal(out.body.temperature,0);assert.equal(out.body.seed,0);
+  assert.ok(!JSON.stringify(out.body).includes(c.key));
+  assert.throws(()=>optionsFrom({rawPrompt:'lost the scene'}));
+  assert.throws(()=>optionsFrom({temperature:9}));
+  assert.throws(()=>prepare({...c,generation:{context:256}},'',v,true),/Context too small/);
+  let actual,preview;
+  t.mock.method(globalThis,'fetch',async(_url,init)=>{
+    actual=JSON.parse(init.body);return Response.json({choices:[{message:{content:'{"action":"wait"}'}}]});
+  });
+  await choose({...c,inspect:r=>preview=r.body},s,a,true,false,new AbortController().signal);
+  assert.deepEqual(actual,preview);
+});
+test('native and chat adapters receive only supported sampling options',()=>{
+  const generation={context:12000,maxTokens:300,top_k:17,min_p:.02,rep_pen:1.25,rep_pen_range:640,typical:.98,frequency_penalty:.2,seed:-1};
+  for(const provider of ['kobold','horde','openai','completion']){
+    const {body}=prepare({provider,generation},'instruction',{});
+    const args=body.params||body;
+    assert.ok(!('seed' in args));
+    if(provider==='kobold'||provider==='horde'){
+      assert.equal(args.max_context_length,12000);assert.equal(args.max_length,300);
+      assert.equal(args.rep_pen_range,640);assert.equal(args.rep_pen,1.25);assert.ok(!('frequency_penalty' in args));
+    }else{
+      assert.equal(args.max_tokens,300);assert.equal(args.frequency_penalty,.2);assert.ok(!('typical' in args));
+      assert.equal(args.top_k,provider==='openai'?undefined:17);
+    }
+  }
+  const s=newWorld();
+  const high=prepare({provider:'openrouter',effort:'high'},'',perception(s,s.people.alice,false,false),true);
+  assert.ok(high.tokens+high.output<=high.limit);
+});
+test('AI catalog proposals validate all three shapes and never reuse the roleplay template',async t=>{
+  const config={url:'https://example.invalid',generation:{systemPrompt:'private persona',rawPrompt:'Private {{scene}}'}};
+  let value;
+  t.mock.method(globalThis,'fetch',async(_url,init)=>{
+    assert.ok(!init.body.includes('private persona'));assert.ok(!init.body.includes('Private'));
+    return Response.json({choices:[{message:{content:JSON.stringify(value)}}]});
+  });
+  const draft=k=>generateDefinition(config,k,'a weather-sensitive character',new AbortController().signal);
+  const base={name:'Rain',desc:'Notices rain.',color:'#667788'};
+  value={...base,levels:['I','II','III','IV','V'],body:false};assert.deepEqual(await draft('perks'),value);
+  value.levels=['I'];await assert.rejects(draft('perks'));
+  value={...base,duration:4};assert.deepEqual(await draft('effects'),value);
+  value.duration=-1;await assert.rejects(draft('effects'));
+  value={...base,slot:'head'};assert.deepEqual(await draft('clothes'),value);
+  value.slot='constructor';await assert.rejects(draft('clothes'));
+});

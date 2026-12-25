@@ -1,3 +1,7 @@
+import {activityState,endActivity,reconcile} from './interactions.js';
+import {generateDefinition} from './definitions.js';
+import {rules,compactRules} from './prompt.js';
+import {parameters,optionsFrom,prepare,supported,sceneTemplate} from './generation.js';
 import {zones,enclosure,putTag,removeTag,zoneAt} from './rooms.js';
 import {objectActions} from './objects.js';
 import {Timeline} from './history.js';
@@ -10,13 +14,14 @@ import {advance,act,control,removeActor,remaining,range,travel,addEffect,walkabl
 import {viewport} from './view.js';
 import {icon} from './icons.js';
 import {texture,colors,portrait} from './art.js';
-import {defaults,choose,fill,endpoint} from './ai.js';
+import {defaults,choose,fill,endpoint,perception} from './ai.js';
 
 const $=sel=>document.querySelector(sel), panel=$('#panel'), message=$('#message'), target=$('#target');
 const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const storage=world=>world==='home'?'vtavern:willow:1':'vtavern:hearth:1';
 const currentKey='vtavern:world',settings='vtavern:connection:1';
 let state=newWorld(), config={...defaults}, busy=false, controller, toastId, building=false, brush='wall', tagging=false;
+const generationKey='vtavern:generation:1',lastRequests=new Map();
 let saveFailed=false;
 try {
   const world=localStorage.getItem(currentKey)==='home'?'home':'inn';
@@ -25,6 +30,8 @@ try {
   const connection=JSON.parse(sessionStorage.getItem(settings));
   if(connection)Object.assign(config,connection);
 }catch{saveFailed=true}
+try{config.generation=optionsFrom(JSON.parse(localStorage.getItem(generationKey))||{})}
+catch{config.generation={}}
 const player=()=>playerOf(state);
 const timelines=new Map();
 function timeline(fresh=false){
@@ -65,6 +72,7 @@ function toast(text){
   toastId=setTimeout(()=>box.hidden=true,3000);
 }
 function save(kind,input){
+  reconcile(state);
   historyLog.save(state,kind,input);
   try{localStorage.setItem(storage(state.world),JSON.stringify(state));localStorage.setItem(currentKey,state.world);saveFailed=false}
   catch{saveFailed=true;toast('Unable to save. Check browser storage.')}
@@ -101,11 +109,26 @@ function logRows(entries){
     return divider+'<div class="line" style="--tone:'+colors[a.look]+'">'+face(a)+'<div><b>'+esc(a.name)+'</b>'+prose+'</div></div>';
   }).join('');
 }
+let focusedActivity='';
 function render(){
   const p=player(),cast=local(state),time=1170+(state.turn-1)*5;
   const clock=[Math.floor(time/60)%24,time%60].map(n=>String(n).padStart(2,'0')).join(':');
   $('#mini .nodes').innerHTML=nodes(state).map((r,i)=>'<span class="'+(i===state.node?'here':'')+'" title="'+r.name+'">'+icon(r.icon,12)+'</span>').join('');
   $('#place').innerHTML='<strong>'+icon('MapPin',17)+esc(locationName(state,p))+'</strong><small>'+icon('Crosshair',13)+p.x+', '+p.y+' &nbsp;·&nbsp; '+icon('Footprints',13)+remaining(p)+' AP'+(p.id==='p'?'':' · '+esc(p.name))+'</small>';
+  const activity=activityState(state,p),hud=$('#activity');
+  const visible=activity&&['active','approaching'].includes(activity.status);
+  hud.hidden=!visible||building;
+  const focus=visible&&activity.status==='active'?[state.world,p.id,activity.with].join(':'):'';
+  if(focus&&focus!==focusedActivity)view.framePair(p,state.people[activity.with]);
+  focusedActivity=focus;
+  if(visible){
+    const count=activity.turns;
+    const info=count?count+' turn'+(count===1?'':'s'):'Approaching';
+    const other=state.people[activity.with];
+    hud.innerHTML='<div><strong>'+esc(activity.name)+'</strong><small>'+esc(other?.name)+' · '+info+'</small></div>'+
+      btn('endActivity',icon('Square',13)+(count?' End':' Cancel'),'','End action');
+    hud.querySelector('button').disabled=busy;
+  }
   $('#turn').innerHTML='<strong>Turn '+state.turn+'</strong><small>'+icon(time%1440>=1080||time%1440<360?'Moon':'Sun',14)+clock+'</small>';
   const cycle=cast.slice(cast.indexOf(p)).concat(cast.slice(0,cast.indexOf(p)));
   $('#strip').innerHTML=cycle.map(a=>btn('person:'+a.id,face(a),'',a.name)).join(icon('ChevronRight',13));
@@ -161,10 +184,12 @@ async function turn(input={},retry=false){
     await advance(next,{},config.enabled?async(s,a,asked,check)=>{
       if(warning)return;
       $('#mode').textContent=a.name+' is thinking…';
-      try{const response=await choose(config,s,a,asked,check,signal);generated=true;return response}
+      try{const response=await choose({...config,inspect:({body,tokens,output,limit,trimmed})=>{
+        lastRequests.set(s.world,{body,tokens,output,limit,trimmed,name:a.name,turn:s.turn});
+      }},s,a,asked,check,signal);generated=true;return response}
       catch(err){
         if(signal.aborted)throw err;
-        warning=(err.message.startsWith('Provider HTTP')?err.message:'Invalid model response')+'. Continued locally.';
+        warning=(/^(Provider HTTP|Context too small)/.test(err.message)?err.message.replace(/\.$/,''):'Invalid model response')+'. Continued locally.';
       }
     }:null);
     if(!signal.aborted){
@@ -249,6 +274,7 @@ function changeWorld(id,fresh=false){
   if(building)build(false);
   if(!fresh&&saveFailed)return;
   state=fresh?newWorld(id):savedWorld(id);
+  if(fresh)lastRequests.delete(id);
   historyLog=timeline(fresh);
   target.value='';if(fresh)draft('');draft();panel.close();$('main').className='';view.reset();commit();
 }
@@ -306,6 +332,66 @@ function reorder(ids){
   const ordered=[...ids];
   state.order=state.order.map(id=>state.people[id].node===state.node?ordered.shift():id);commit();
 }
+function generationTabs(){
+  const g=config.generation||{};
+  const people=local(state).filter(a=>a!==player()).map(a=>[a.id,a.name]);
+  return '<div id="parameters" hidden><h3>Generation</h3>'+
+    sub('Shared across worlds. Leave a sampler empty for the provider default. Max context includes the output allowance. Token counts are estimates.')+
+    '<div class="paramGrid">'+parameters.map(([id,label,min,max,integer,type])=>
+      '<label data-scope="'+(type||'')+'">'+label+'<input type="number" step="'+(integer||'any')+'" min="'+min+'" '+
+      (max!=null?'max="'+max+'" ':'')+'name="'+id+'" value="'+esc(g[id])+'" placeholder="'+
+      (id==='context'?'8192':id==='maxTokens'?'Auto':'Default')+'"></label>').join('')+'</div>'+
+    row(area('Stop sequences · one per line','stops',g.stops,2))+
+    sub('Short outputs or stop sequences may cut off the JSON reply. Reasoning uses the same output allowance.')+
+    row(btn('resetGeneration','Reset parameters'))+'</div>'+
+    '<div id="prompts" hidden><h3>Roleplay prompts</h3>'+
+    sub('Edits apply to all worlds. Keep the JSON action rules in the system prompt. Use {{scene}} once in the raw template for live character and scene data.')+
+    row(area('System prompt','systemPrompt',g.systemPrompt||rules,9))+
+    row(area('Raw prompt template','rawPrompt',g.rawPrompt||sceneTemplate,4))+
+    row(btn('compactPrompt','Use compact system')+btn('resetPrompts',icon('RotateCcw',15)+' Restore defaults'))+
+    '<hr><h3>Request inspector</h3>'+
+    sub('Preview uses the current form and world snapshot. Last sent shows the actual last NPC request body in this page, without connection headers. Keep private character details in mind when sharing.')+
+    row(select('Character','previewActor',people,target.value))+
+    row(btn('previewPrompt','Preview')+btn('lastPrompt','Last sent'))+
+    '<p id="estimate" role="status"></p><textarea id="payload" readonly hidden rows="11" aria-label="Request body"></textarea></div>';
+}
+function wireGeneration(f){
+  f.systemPrompt.maxLength=100000;f.rawPrompt.maxLength=50000;
+  const existing=lastRequests.get(state.world);
+  $('[data-do=lastPrompt]').disabled=!existing;
+  $('[data-do=previewPrompt]').disabled=!f.previewActor.value;
+  const estimate=$('#estimate'),raw=$('#payload');
+  const clear=()=>{estimate.textContent='';raw.hidden=true;raw.value=''};
+  const show=(label,payload)=>{
+    const {body,tokens,output,limit,trimmed}=payload;
+    estimate.textContent=label+' · ~'+tokens+' input + '+output+' output / '+limit+(trimmed?' · Context trimmed':'');
+    raw.hidden=false;raw.value=JSON.stringify(body,null,2);raw.scrollTop=0;
+  };
+  $('[data-do=resetGeneration]').onclick=()=>{
+    for(const [id] of parameters)f[id].value='';
+    f.stops.value='';clear();
+  };
+  $('[data-do=compactPrompt]').onclick=()=>{f.systemPrompt.value=compactRules;clear()};
+  $('[data-do=resetPrompts]').onclick=()=>{f.systemPrompt.value=rules;f.rawPrompt.value=sceneTemplate;clear()};
+  $('[data-do=lastPrompt]').onclick=()=>show(existing.name+' · Turn '+existing.turn,existing);
+  $('[data-do=previewPrompt]').onclick=()=>{
+    clear();
+    try{
+      const fields=Object.fromEntries(new FormData($('#panel form')));
+      const c={provider:fields.provider,model:fields.model,effort:fields.effort,generation:optionsFrom(fields)};
+      const a=state.people[fields.previewActor],interval=Number(fields.interval);
+      const scene=perception(state,a,!!state.pending[a.id],interval>0&&(state.rounds[state.node]+1)%interval===0);
+      show(a.name+' · Preview',prepare(c,rules,scene,true));
+    }catch(err){estimate.textContent=err.message}
+  };
+  $('#panel form').addEventListener('input',e=>{if(e.target!==raw)clear()});
+  function update(){
+    for(const el of panel.querySelectorAll('[data-scope]')){
+      el.hidden=!supported(f.provider.value,el.dataset.scope);
+    }
+  }
+  f.provider.addEventListener('change',update);update();
+}
 function settingsDialog(){
   const o=state.options;
   form('Settings','Settings','<div id="general">'+row('<h3>Model connection</h3>')+
@@ -328,17 +414,26 @@ function settingsDialog(){
     '<hr>'+row(check('Show hearing area on map','overlay',o.overlay))+
     row(select('Listener','listener',[['','All local NPCs'],...local(state).map(a=>[a.id,a.name])],o.listener))+
     '<div class="scale"></div><div class="legend"><span>Silent</span><span>Unlikely</span><span>Certain</span></div>'+
-    sub('The combined map shows the best chance among local NPCs. Each listener rolls once per spoken line. Hearing does not force a reply.')+'</div>',d=>{
+    sub('The combined map shows the best chance among local NPCs. Each listener rolls once per spoken line. Hearing does not force a reply.')+'</div>'+generationTabs(),d=>{
       if(d.enabled&&!d.model.trim()&&!['horde','kobold'].includes(d.provider))throw Error('Choose a model.');
       endpoint(d.url);
+      const generation=optionsFrom(d);
+      if(generation.context&&generation.maxTokens>=generation.context)throw Error('Max output must be smaller than Max context.');
+      try{localStorage.setItem(generationKey,JSON.stringify(generation))}catch{toast('Generation settings kept for this page only.')}
       config={enabled:!!d.enabled,provider:d.provider,url:d.url.trim(),model:d.model.trim(),key:d.key.trim(),effort:d.effort};
       try{sessionStorage.setItem(settings,JSON.stringify(config))}catch{toast('Connection kept for this page only.')}
+      config.generation=generation;
       Object.assign(o,{hearing:d.hearing,overlay:!!d.overlay,listener:d.listener,roomNames:!!d.roomNames,grid:!!d.grid,labels:!!d.labels,neighbors:!!d.neighbors,interval:Math.max(0,Math.floor(+d.interval)),budget:+d.budget});
       panel.close();commit();
     });
-  $('.content').insertAdjacentHTML('beforebegin',tabbar([['general','General'],['hearing','Hearing']],'general','settingsTab:'));
+  $('.content').insertAdjacentHTML('beforebegin',tabbar([['general','General'],['hearing','Hearing'],['parameters','Parameters'],['prompts','Prompts']],'general','settingsTab:'));
   const f=$('#panel form').elements, box=$('#modelList'),status=$('#modelStatus');
-  const showEffort=()=>$('#effort').hidden=!['openrouter','nano'].includes(f.provider.value);
+  wireGeneration(f);
+  const showEffort=()=>{
+    $('#effort').hidden=!['openrouter','nano'].includes(f.provider.value);
+    f.context.placeholder=!$('#effort').hidden&&f.effort.value==='high'?'16384':'8192';
+  };
+  f.effort.onchange=showEffort;
   showEffort();
   f.url.oninput=()=>{f.key.value='';f.model.value='';box.hidden=true;status.textContent=''};
   f.provider.onchange=()=>{f.url.value=providers[f.provider.value][1];f.url.oninput();showEffort()};
@@ -396,7 +491,7 @@ function handle(action){
     case 'room':panel.close();return turn({action:'visit',room:zones(state)[+id].name});
     case 'continue':return turn({action:'continue'});
     case 'settingsTab':
-      for(const name of ['general','hearing']){
+      for(const name of ['general','hearing','parameters','prompts']){
         $('#'+name).hidden=name!==id;
         $('[data-do="settingsTab:'+name+'"]').classList.toggle('active',name===id);
       }
@@ -445,6 +540,7 @@ function handle(action){
     case 'brush':tagging=false;brush=id;
       for(const el of document.querySelectorAll('#buildbar button'))el.classList.toggle('active',el.dataset.do===action);
       return;
+    case 'endActivity':if(endActivity(state,player()))commit('action');return;
     case 'end':return turn();
     case 'settings':return settingsDialog();
     case 'reset':return dialog('New game','RotateCcw',sub('Reset this world, including its memories and catalog edits? Your other world will be kept.')+row(btn('close','Cancel')+btn('confirmreset','Reset world','danger')));
@@ -468,6 +564,7 @@ function handle(action){
     case 'person':return profile(id,+k||0);
     case 'talk':panel.close();target.value=id;main.className='';message.focus();return;
     case 'book':return catalog(id);
+    case 'generateDef':return definitionIdea(id);
     case 'editdef':return editDefinition(id,k);
     case 'entry':return editEntry(id,k,v);
     case 'remove':return removeEntry(id,k,v);
@@ -478,6 +575,7 @@ function handle(action){
     case 'fill':return autoFill(id,k);
     case 'help':return dialog('How to play','CircleHelp',
       '<h3>Words and actions</h3>'+sub('Select someone or use their name. Put speech in double quotes. Describe actions in plain text or between asterisks. Try: *You open your arms.* “Alice, come hug me.” Or type: I walk to Alice.')+
+      '<h3>Shared actions</h3>'+sub('Try *You thumb wrestle with Alice.* Stand directly beside a partner to start. Use End on the activity card or move apart. To interrupt a trip, say “Come back” or “Stop here” within hearing range.')+
       '<h3>Movement</h3>'+sub('Tap a tile or use WASD and Q/E/Z/C for diagonals. A step costs 1 AP. Chat and interactions are free. Only End turn or Space advances time. Continue resumes a longer route after AP refills. Tap a character to swap places or take control.')+
       '<h3>Worlds and turns</h3>'+sub('Use Worlds to switch saves. Pan by dragging. The mini map opens travel and room controls. Tap the turn counter to change the order. Space waits a turn. In Build, use Label inside an enclosed room with a door. Try the hearing overlay in Settings. The arrows undo and redo. Regenerate repeats the last AI turn. Ctrl+Up revises your last line. Ctrl+Enter ends the turn.')+
       '<h3>Characters</h3>'+sub('Change feelings in Mind. Lock a relationship to prevent automatic edits. Use Memory to pin lasting facts. The gear fills gaps using local matching or an extra AI request.'));
@@ -576,8 +674,12 @@ function profile(id,tab=0){
   }
   let html='';
   if(tab===0){
+    const current=activityState(state,a);
+    const summary=current?'<hr><h3>'+esc(current.name)+' · '+esc(current.status)+'</h3>'+
+      sub(esc(state.people[current.with]?.name||'Former partner')+' · '+current.turns+' turn'+(current.turns===1?'':'s')+
+        (current.reason?' · '+esc(current.reason):'')):'';
     html=row(face(a)+'<div class="grow"><strong>'+esc(a.name)+'</strong><br><small>'+esc(locationName(state,a))+' · '+a.x+', '+a.y+' · '+remaining(a)+' AP</small></div>'+
-      (a.node===state.node&&a!==player()?btn('talk:'+id,icon('MessageCircle',16)+' Talk','primary'):''))+
+      (a.node===state.node&&a!==player()?btn('talk:'+id,icon('MessageCircle',16)+' Talk','primary'):''))+summary+
       '<hr>'+heading('profile','Identity',btn('edit:'+id+':profile',icon('Pencil',15),'','Edit'))+
       sub('Age '+(a.age||'—')+' &nbsp; · &nbsp; Height '+(a.height||'—')+' cm &nbsp; · &nbsp; Weight '+(a.weight||'—')+' kg')+
       '<hr>'+group('perks')+'<hr>'+group('effects');
@@ -707,6 +809,7 @@ function removeEntry(id,k,v){
 function catalog(kind='perks'){
   const defs=state.catalog[kind];
   dialog('Catalog','BookOpen',row('<input aria-label="Search" placeholder="Search catalog…" id="search">'+btn('editdef:'+kind,icon('Plus',16)+' Add','primary'))+
+    row(btn('generateDef:'+kind,icon('Sparkles',16)+' Generate with AI'))+
     '<div class="list" id="results"></div>',tabbar(Object.entries(catalogs),kind,'book:'));
   const search=$('#search');
   search.oninput=()=>{
@@ -715,9 +818,33 @@ function catalog(kind='perks'){
       '<div class="grow"><strong style="color:'+o.color+'">'+esc(o.name)+(o.levels?.length?' · I–V':'')+(o.slot?' · '+slots[o.slot]:'')+(o.duration?' · '+o.duration+' turns':'')+'</strong><small>'+esc(o.desc)+'</small></div>'+icon('Pencil',15))).join('')||sub('No matches.');
   };search.oninput();
 }
-function editDefinition(kind,id){
-  const defs=state.catalog[kind],o=defs[id]||{color:'#eac37d',duration:4},perk=kind==='perks';
-  form(catalogs[kind],'BookOpen',row(field('Name','name',o.name,'text',40)+field('Color','color',o.color,'color'))+
+function definitionIdea(kind,brief=''){
+  const ready=config.model?.trim()||['kobold','horde'].includes(config.provider);
+  if(!ready)return dialog('Generate with AI','Sparkles',sub('Choose a provider and model in Settings first. AI turns can stay disabled.')+
+    row(btn('settings','Settings','primary')+btn('book:'+kind,'Back')));
+  form('Generate · '+catalogs[kind],'Sparkles',row(area('Describe the entry you want','idea',brief,5))+
+    sub('Only your idea and the catalog format are sent to '+esc(config.model||config.provider)+'. This request may cost money. You can review and edit the result before saving.'),async d=>{
+      const form=$('#panel form'),status=$('.error'),send=form.querySelector('[type=submit]');
+      if(!d.idea.trim()){status.textContent='Describe your idea first.';return}
+      const abort=new AbortController(),stop=()=>abort.abort();
+      panel.addEventListener('close',stop,{once:true});
+      send.disabled=true;form.elements.idea.readOnly=true;status.textContent='Generating a draft…';
+      try{
+        const draft=await generateDefinition(config,kind,d.idea,abort.signal);
+        if(form.isConnected&&!abort.signal.aborted)editDefinition(kind,undefined,draft,d.idea);
+      }catch(err){
+        if(!abort.signal.aborted)status.textContent='Draft failed. '+err.message;
+      }finally{
+        panel.removeEventListener('close',stop);
+        send.disabled=false;form.elements.idea.readOnly=false;
+      }
+    },'Generate draft');
+  $('[name=idea]').maxLength=1600;
+}
+function editDefinition(kind,id,draft,brief){
+  const defs=state.catalog[kind],o=draft||defs[id]||{color:'#eac37d',duration:4},perk=kind==='perks';
+  const review=draft?row('<strong class="grow">AI draft · Not saved</strong>'+btn('reviseIdea','Revise idea')):'';
+  form(catalogs[kind],'BookOpen',review+row(field('Name','name',o.name,'text',40)+field('Color','color',o.color,'color'))+
     row(area('Description','desc',o.desc,3))+(perk?row(check('Physical trait','body',o.body)+check('Tiered','leveled',o.levels?.length))+
       '<div id="levels" class="list">'+tiers.map((t,i)=>field('Tier '+t,'l'+i,o.levels?.[i],'text',180)).join('')+'</div>':
       kind==='effects'?row(field('Default turns','duration',o.duration,'number')):
@@ -735,7 +862,8 @@ function editDefinition(kind,id){
         def.slot=d.slot;
       }
       defs[id||crypto.randomUUID()]=def;commit();catalog(kind);
-    });
+    },draft?'Save to catalog':'Save');
+  if(draft)$('[data-do=reviseIdea]').onclick=()=>definitionIdea(kind,brief);
   if(perk){
     const toggle=$('[name=leveled]');
     toggle.onchange=()=>$('#levels').hidden=!toggle.checked;toggle.onchange();
@@ -745,5 +873,5 @@ function editDefinition(kind,id){
 // Initial render. The inn opens framed around the common room.
 if(!saveFailed)save();
 else toast('Could not load the previous save. Check browser storage.');
-render();
 view.reset();
+render();

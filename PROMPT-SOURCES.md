@@ -22,3 +22,9 @@ Reviewed [Writer’s Block Unlimited v2](https://www.reddit.com/r/SillyTavernAI/
 The revised prompt connects the hearing result to an actor’s own observations. It separates voices from visible people, gives names and activities of known rooms, asks for a concrete destination on agreement and supports a follow-up goal on arrival. The engine can recognize a short verbal agreement to a clear invitation if the model returns wait. A specific use action must match the verbs currently available for a visible object. Movement and task continuation run locally even outside the camera.
 
 The scene controls draw on the older vChat next-instruction and history features, plus SillyTavern’s [chat editing and alternate replies](https://docs.sillytavern.app/usage/chatting/), [author notes](https://docs.sillytavern.app/usage/core-concepts/authors-note/) and [shortcuts](https://docs.sillytavern.app/usage/hotkeys/). Here a revision rewinds gameplay as well as text, and regeneration replaces a full NPC round.
+
+## Version 0.4
+
+The full and compact prompts share the same action protocol. They distinguish a new destination, recall, cancellation, a sustained pair activity and its end. The model can propose a label and a next move. The game checks visibility, physical adjacency and elapsed turns independently.
+
+The [vChat generation controls](https://github.com/ChefVisper/vchat-writing/blob/main/src/components/GenerationSettings.tsx) and [prompt inspector](https://github.com/ChefVisper/vchat-writing/blob/main/src/components/PromptInspector.tsx) informed the sampling options, shared preferences and template preview. vTavern builds both preview and live requests with the same adapter. Its scene placeholder contains one character's state and observations. Catalog drafts use a separate single-entry format and require review.

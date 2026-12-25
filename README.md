@@ -1,4 +1,4 @@
-# vTavern 0.3
+# vTavern 0.4
 
 A turn-based pixel RPG with local saves, playable offline or with an optional language model. The interface, starter casts and generated NPC dialogue are in English. The old writing desk and the separate classic game are retired.
 
@@ -50,6 +50,13 @@ node server.mjs
 - Tap doors, chairs, tables, beds, wash fixtures, bookcases, drink sources, lights or TVs to see contextual actions. The route can bring you into reach. A blocked seat or sealed room may require changing the layout.
 - In a character's overview, choose **Control** to play them where they stand, including in another region. Switching preserves AP already spent. Choose **Remove** to delete any other character from this world. To remove your current character, switch to another first.
 
+## Interrupting plans and sharing actions
+
+- Select Alice, send **"Go to the bathroom"** and end the turn. Before she gets there, try **"Come back"**, **"Geri gel"** or **"Stop here"** within hearing range. An accepted change replaces the old route before another step. The model can also cancel or redirect a trip on its own turn. An unheard command does not interrupt it.
+- Try **\*Alice ile parmak güreşi yapıyorsun\*** or **\*You thumb wrestle with Alice.\*** The engine approaches a free cardinal neighbor. If you run out of AP, end the turn and choose Continue. Approaching counts as zero turns. A blocked attempt is recorded as failed.
+- The upper-left activity card shows the English name, partner and elapsed turns. Both players share one counter. A move out of reach, a departure, falling asleep, a participant choosing to stop or the **End** button ends the activity. Both characters carry the outcome into the next exchange. The Overview tab shows current and recent outcomes.
+- Local play recognizes common shared activities such as thumb wrestling, chess and dancing. An enabled model can name other activities during its normal NPC response. It receives the state and duration. Recognition of free-form text depends on the model. Narrative activities do not simulate a separate contest or determine a winner.
+
 ## Scene tools
 
 - Scene log arrows or Ctrl+Z / Ctrl+Y away from text fields undo and redo up to 30 recent changes per world. This includes building, room tags, control, character state, movement and chat. Catalog definitions, shared notes and preferences stay current. A smaller reload buffer is kept in tab storage where available. A new action after undo replaces the future.
@@ -63,6 +70,16 @@ Open **Settings**, choose a provider, enter a key if needed, then click **Fetch 
 The vChat adapters were ported for OpenRouter, NanoGPT, OpenAI, Gemini, Groq, Mistral, DeepSeek, Together AI, KoboldCpp, AI Horde, custom chat and text completions. Availability depends on endpoint, account, model and browser CORS. OpenRouter and NanoGPT have an optional Thinking effort control for supported models. Only the response for the scene is used. The app does not store provider reasoning.
 
 The default budget is one generated NPC response per turn. The addressed NPC gets priority. Remaining characters can keep moving and acting locally. Auto-fill buttons can make additional calls. Status suggestions are checked every three local turns by default, and setting zero disables new automatic effects. A provider may charge for usage. Model calls transmit the relevant character profile, visible scene, memories and notes. AI Horde jobs may be processed by third-party workers. Never include sensitive personal information. Stop cancels an uncommitted turn. Failed generation falls back to local behavior.
+
+### Prompt and generation controls
+
+Under **Settings → Prompts**, edit the system message and raw input template. Keep one `{{scene}}` placeholder and the structured action contract. **Use compact system** loads a shorter alternative for limited context windows. **Restore defaults** resets both editors. Save to apply changes. **Preview** assembles a selected NPC's request from the current form and snapshot without calling a provider. **Last sent** shows the last NPC request body for this world during the current page session. It excludes connection headers but may include private memories and notes.
+
+**Settings → Parameters** controls Max context and output, sampling, penalties, seed and stop sequences. Options vary by adapter. Blank fields use defaults. Max context reserves output first. The input estimate uses UTF-8 byte length, so a provider's tokenizer may differ. The app trims less relevant context before making a request, keeping the current request, active interaction and route intact. If the minimum payload still cannot fit, try the compact system, lower output or increase context. Custom templates and parameters persist across worlds in this browser. The connection key remains in tab storage.
+
+### AI catalog drafts
+
+Choose **Catalog → Perks / Status effects / Clothing → Generate with AI**. Describe an idea in your preferred language. An explicit generation uses your configured model even when automatic AI turns are off and may incur charges. The request includes your idea and the expected format, without the roleplay scene. Review the English draft, edit the name, color, description and tiers, duration or slot as applicable. **Revise idea** lets you try again. Only **Save to catalog** adds an entry.
 
 Read the [English roleplay prompt](game/prompt.js) and [source notes](PROMPT-SOURCES.md).
 

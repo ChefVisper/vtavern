@@ -1,3 +1,4 @@
+import {session,partner,activityCue,startActivity,endActivity,failedActivity,reconcile,progress,localActivity,interruption,endsActivity} from './interactions.js';
 import {zones,zoneAt,invitation,matchRoom} from './rooms.js';
 import {chance} from './hearing.js';
 import {walkable,pathTo,route,roomPath,swapStep,interactionPath} from './navigation.js';
@@ -31,12 +32,19 @@ function toggleDoor(s,q){
   return paint(s,q.x,q.y,t.obj==='door'?'open':'door');
 }
 export function perform(s,a,plan,budget=range(a)){
-  a.plan=null;
   if(!plan||!range(a))return false;
+  if(plan.action==='end')return endActivity(s,a);
+  a.plan=null;
   const b=local(s).find(p=>p.id===plan.target && p!==a);
   const action=plan.action;
   const act=t=>record(s,a,t,'act',b?.id);
   if(action==='wait')return true;
+  if(action==='cancel'){cancelRoute(s,a);return true}
+  if(action==='interact'&&(!b||!plan.label))return false;
+  if(action==='interact'&&session(s,a)){
+    if(partner(s,a)===b&&session(s,a).name===plan.label)return true;
+    return false;
+  }
   if(action==='stand'){a.seated=false;act('stands up.');return true}
   if(action==='toggle'&&distance(a,plan)===1&&toggleDoor(s,plan)){
     act(tile(s,plan.x,plan.y).obj==='open'?'opens the door.':'closes the door.');return true;
@@ -63,7 +71,7 @@ export function perform(s,a,plan,budget=range(a)){
       if(walkable(s,out.x,out.y,a))path=door.concat(out);
     }
   }
-  if(action==='approach'||action==='hug'){
+  if(action==='approach'||action==='hug'||action==='interact'){
     if(b)path=route(s,a,q=>distance(q,b)===1);
   }
   if(action==='away'&&b){
@@ -73,6 +81,7 @@ export function perform(s,a,plan,budget=range(a)){
   if(plan.destination) path=pathTo(s,a,plan.destination);
   if(!path){
     if(plan.room&&zones(s).some(z=>z.name===plan.room))a.plan={action:'visit',room:plan.room};
+    if(action==='interact')return failedActivity(s,a,plan.label,b,'no clear path');
     act('cannot find a clear path.');return false;
   }
   if(path.length&&!budget){
@@ -86,15 +95,16 @@ export function perform(s,a,plan,budget=range(a)){
       if(!toggleDoor(s,q))return false;
       act('opens the door.');
     }
-    swapStep(s,a,q);ap--;
+    swapStep(s,a,q);reconcile(s);ap--;
   }
   a.spent=(a.spent||0)+budget-ap;
   if(path.length && distance(a,path.at(-1))>0){
     // Keep the movement goal, never replay speech, mood or an effect on the next turn.
-    a.plan={action,target:plan.target,x:plan.x,y:plan.y,room:plan.room,object:plan.object,verb:plan.verb};
+    a.plan={action,target:plan.target,x:plan.x,y:plan.y,room:plan.room,object:plan.object,verb:plan.verb,label:plan.label};
     if(action==='away'||action==='exit') a.plan.destination=path.at(-1);
     act('moves closer to the destination.');return true;
   }
+  if(action==='interact')return startActivity(s,a,b,plan.label);
   if(action==='use')return interact(s,a,plan);
   if(action==='visit'&&plan.room)act('arrives in '+plan.room+'.');
   if(action==='hug'&&b&&distance(a,b)===1){
@@ -120,6 +130,7 @@ export function travel(s,node,edge=false){
     }
   }
   if(!dest)return false;
+  if(session(s,a)||a.plan?.action==='interact')endActivity(s,a,'left the region');
   Object.assign(a,dest,{node,plan:null,seated:false,task:null});s.node=node;
   record(s,null,'You arrive at '+nodes(s)[node].name+'.');return true;
 }
@@ -138,8 +149,6 @@ export function parseIntent(str){
 function scripted(s,a,addressed,message,speaker=playerOf(s)){
   const p=speaker, t=s.rounds[s.node],is=k=>a.perks.some(v=>v.id===k);
   if(addressed){
-    const room=invitation(s,message);
-    if(room)return {action:'visit',room:room.name,target:p.id,say:s.retry%2?'I’ll meet you there.':'All right, let’s go.'};
     const action=parseIntent(message);
     if(/sacinda|in your hair/.test(fold(message))){
       return {action:'approach',target:p.id,act:'touches a lock of hair.',say:'Where? Can you get it?'};
@@ -191,10 +200,19 @@ export function address(s,message,id){
   const cast=cycle(s);
   const named=cast.find(a=>a.id===id)||cast.find(a=>fold(message).includes(fold(a.name)));
   if(named)return named;
+  const p=playerOf(s);
+  if(session(s,p))return partner(s,p);
+  if(interruption(message)){
+    const directed=cast.find(a=>a.task?.requestedBy===p.id||s.pending[a.id]?.from===p.id);
+    if(directed)return directed;
+  }
   return cast.filter(a=>chance(s,a,playerOf(s))>0&&range(a)).sort((a,b)=>distance(a,playerOf(s))-distance(b,playerOf(s)))[0];
 }
 function narratedPlan(s,text,target){
   const t=fold(text);
+  if((session(s,playerOf(s))||playerOf(s).plan?.action==='interact')&&endsActivity(text))return {action:'end'};
+  const label=activityCue(text);
+  if(label&&target)return {action:'interact',target:target.id,label};
   if(/\b(stand up|stands up|stood up)\b|ayaga kalk/.test(t))return {action:'stand'};
   if(/\b(sit|sits|sat|otur)\b/.test(t))return {action:'sit'};
   if(/\b(hug|hugs|hugged|embrace|embraced)\b|sarild/.test(t)&&target)return {action:'hug',target:target.id};
@@ -225,14 +243,14 @@ export function act(s,input){
   const parts=parseLine(input.text??(input.say?'"'+input.say+'"':''));
   const spoken=parts.filter(e=>e.kind==='say').map(e=>e.text).join(' ');
   const narration=parts.filter(e=>e.kind==='act').map(e=>e.text).join(' ');
-  const recipient=parts.length?address(s,spoken||narration,input.target):null;
+  const recipient=parts.length?address(s,narration+' '+spoken,input.target):null;
   const before=p.spent||0;
   let done=false,heard=false;
   function execute(move){
     if(!move?.action)return false;
     const previous=p.plan;
     const ok=perform(s,p,move,remaining(p));
-    if(!ok&&!p.plan)p.plan=previous;
+    if(!ok&&!p.plan&&move.action!=='interact')p.plan=previous;
     if(ok&&input.action!=='continue')p.task=null;
     if(ok)done=true;
     return ok;
@@ -243,7 +261,7 @@ export function act(s,input){
   for(const part of parts){
     if(part.kind==='act'){
       const move=narratedPlan(s,part.text,recipient);
-      if(move&&(!execute(move)||p.plan))continue;
+      if(move&&(!execute(move)||p.plan||move.action==='end'))continue;
     }
     const witnesses=record(s,p,part.text,part.kind,recipient?.id);
     if(!recipient||!witnesses.has(recipient.id))continue;
@@ -253,6 +271,13 @@ export function act(s,input){
     const line=previous?.from===p.id?previous:{from:p.id,speech:'',actions:''};
     const field=part.kind==='say'?'speech':'actions';
     line[field]=(line[field]+' '+part.text).trim().slice(-2400);
+    // Preserve the latest directive separately from earlier conversation.
+    const directive=interruption(part.text);
+    const room=invitation(s,part.text);
+    if(directive||room){
+      line.directive=directive||'visit';
+      line.room=directive?undefined:room.name;
+    }
     s.pending[recipient.id]=line;
   }
   if(spoken&&!heard)record(s,null,'Your words did not reach the intended listener.');
@@ -268,11 +293,15 @@ export function control(s,id){
 export function removeActor(s,id){
   const a=s.people[id];
   if(!a||a===playerOf(s))return false;
+  if(session(s,a))endActivity(s,a,'left the world');
   for(const entry of s.log)if(entry.from===id)entry.name=a.name;
   s.order=s.order.filter(k=>k!==id);delete s.people[id];delete s.pending[id];
   for(const b of Object.values(s.people)){
     delete b.relations[id];delete b.locked['bond:'+id];
-    if(b.plan?.target===id)b.plan=null;
+    if(b.plan?.target===id){
+      if(b.plan.action==='interact')failedActivity(s,b,b.plan.label,a,'partner left');
+      cancelRoute(s,b);
+    }
     if(s.pending[b.id]?.from===id)delete s.pending[b.id];
     for(const e of b.memory)if(e.from===id)e.name=a.name;
   }
@@ -311,9 +340,15 @@ function ambient(s,a,t){
       if(tile(s,x,y)?.obj===object)return {object,x,y,goal,result};
   }
 }
+function cancelRoute(s,a){
+  if(a.task)a.goal=a.task.previousGoal||'';
+  a.task=null;a.plan=null;
+  a.nextTask=s.rounds[a.node]+2;
+}
 function beginTask(s,a,task){
+  const previousGoal=a.task?.previousGoal??a.goal;
   a.goal=task.goal;
-  a.task={...task,started:s.turn};
+  a.task={...task,previousGoal,started:s.turn};
   a.plan={action:'visit',room:task.room,object:task.object,x:task.x,y:task.y};
 }
 function finishTask(s,a,t){
@@ -340,22 +375,44 @@ export async function advance(s,input={},model){
   if(input.action||input.text||input.say)act(s,input);
   const p=playerOf(s),cast=cycle(s);
   const t=++s.rounds[s.node],check=s.options.interval>0&&t%s.options.interval===0;
-  if(!p.acted)record(s,null,p.name+(range(p)?(p.name==='You'?' wait a moment.':' waits a moment.'):(p.name==='You'?' are asleep.':' is asleep.')));
+  progress(s);
+  if(!p.acted&&!session(s,p))record(s,null,p.name+(range(p)?(p.name==='You'?' wait a moment.':' waits a moment.'):(p.name==='You'?' are asleep.':' is asleep.')));
   for(const a of cast){
-    if(a.plan?.target&&s.people[a.plan.target]?.node!==a.node)a.plan=null;
+    if(a.plan?.target&&s.people[a.plan.target]?.node!==a.node){
+      if(a.plan.action==='interact')failedActivity(s,a,a.plan.label,s.people[a.plan.target],'partner left');
+      cancelRoute(s,a);
+    }
   }
-  const eligible=cast.filter(a=>range(a)&&!a.acted&&(!a.plan||s.pending[a.id]));
-  const scheduled=new Set(eligible.filter(a=>s.pending[a.id]).slice(0,s.options.budget));
+  const eligible=cast.filter(a=>range(a)&&!a.acted);
+  const priority=eligible.filter(a=>s.pending[a.id]||partner(s,a)===p||a.lastActivity?.turn===s.turn);
+  priority.sort((a,b)=>Number(!!s.pending[b.id])-Number(!!s.pending[a.id]));
+  const scheduled=new Set(priority.slice(0,s.options.budget));
   for(let i=0;scheduled.size<s.options.budget&&i<eligible.length;i++)scheduled.add(eligible[(t-1+i)%eligible.length]);
   const fresh=new Set();
   for(const a of cast){
     if(!range(a)||a.acted)continue;
     const line=s.pending[a.id],speaker=s.people[line?.from]||p;
     const message=line?.speech||line?.actions||'';
-    const requested=invitation(s,message);
+    const interrupt=line?.directive==='visit'?null:line?.directive||interruption(message);
+    const requested=interrupt?null:line?.room?zones(s).find(z=>z.name===line.room):invitation(s,message);
+    const active=session(s,a);
+    const justEnded=a.lastActivity?.status==='ended'&&a.lastActivity.turn===s.turn;
     let d;
     if(model&&scheduled.has(a))d=await model(s,a,!!line,check);
-    if(!line&&a.plan){pursue(s,a,t);continue}
+    // Resolve a new instruction before touching the old route, including
+    // when a model merely acknowledges a change with a wait response.
+    if(interrupt&&d?.accept!==false){
+      const recall=interrupt==='recall'&&speaker.node===a.node;
+      if(active&&(endsActivity(message)||recall))endActivity(s,a,'by request');
+      cancelRoute(s,a);
+      const speech=d?.say||(recall?'Coming back.':'I’ll stop here.');
+      d={...d,action:recall?'approach':'cancel',target:speaker.id,say:speech,goal:''};
+    }
+    if(justEnded&&d?.action==='interact'&&d.target===a.lastActivity.with)d={action:'wait'};
+    if(!d&&active&&!interrupt&&!requested)d=localActivity(s,a);
+    if(!d&&requested)d={action:'visit',room:requested.name,target:speaker.id,say:s.retry%2?'I’ll meet you there.':'All right, let’s go.'};
+    if(!d&&justEnded&&!requested)d={action:'wait',act:'pauses after '+a.lastActivity.name+'.'};
+    if(!d&&!line&&a.plan){pursue(s,a,t);continue}
     if(!d&&!line){
       const task=ambient(s,a,t);
       if(task){beginTask(s,a,task);pursue(s,a,t);continue}
@@ -373,7 +430,7 @@ export async function advance(s,input={},model){
       }
     }
     if(d.mood)a.mood=d.mood;
-    if(d.goal)a.goal=d.goal;
+    if(d.goal&&d.action==='wait'&&!a.task)a.goal=d.goal;
     if(check&&!a.locked.effects&&d.effect&&!a.effects.some(e=>e.id===d.effect)){
       addEffect(s,a,d.effect);fresh.add(a.id+'|'+d.effect);
     }
@@ -382,19 +439,20 @@ export async function advance(s,input={},model){
       &&/^(okay|ok\b|yes|sure|of course|all right|let[’']s|tamam|olur|hadi|i[’']ll (come|go|meet|follow|be (right )?there))/i.test(d.say||'');
     const room=d.action==='visit'&&d.room?d.room:requested&&agrees?requested.name:null;
     if(room){
-      beginTask(s,a,{room,goal:d.goal||'Go to '+room,nextGoal:d.nextGoal});
+      beginTask(s,a,{room,requestedBy:line?.from,goal:d.goal||'Go to '+room,nextGoal:d.nextGoal});
       pursue(s,a,t);
     }else if(d.action==='visit'&&d.object){
       beginTask(s,a,{object:d.object,x:d.x,y:d.y,goal:d.goal||'Go to the '+objects[d.object].toLowerCase(),nextGoal:d.nextGoal});
       pursue(s,a,t);
     }else if(d.action==='wait'){
       if(a.plan)pursue(s,a,t);
-      else if(!line&&!d.say&&!d.act&&!d.goal){
+      else if(!session(s,a)&&!justEnded&&!line&&!d.say&&!d.act&&!d.goal){
         const task=ambient(s,a,t);
         if(task){beginTask(s,a,task);pursue(s,a,t)}
       }
     }else{
-      a.task=null;
+      if(a.task)cancelRoute(s,a);
+      if(d.goal)a.goal=d.goal;
       perform(s,a,d,remaining(a));
     }
   }
@@ -402,6 +460,7 @@ export async function advance(s,input={},model){
     a.effects=a.effects.filter(e=>fresh.has(a.id+'|'+e.id)||--e.left>0);
     if(check&&!a.locked.effects&&a.plan&&!a.effects.some(e=>e.id==='tired'))addEffect(s,a,'tired');
   }
+  reconcile(s);
   for(const a of Object.values(s.people)){delete a.spent;delete a.acted}
   for(const a of [p,...cast])delete s.pending[a.id];
   s.turn++;delete s.retry;

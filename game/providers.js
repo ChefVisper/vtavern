@@ -1,3 +1,4 @@
+import {prepare} from './generation.js';
 // Adapted from the vChat provider adapters in this repository's original source.
 export const providers={
   openrouter:['OpenRouter','https://openrouter.ai/api/v1'],
@@ -44,9 +45,9 @@ export async function listModels(c,signal=AbortSignal.timeout(16000)){
   if(!ids.length)throw Error('No models found.');
   return [...new Set(ids)].sort((a,b)=>a.localeCompare(b));
 }
-async function horde(c,prompt,signal){
+async function horde(c,body,signal){
   const root=base(c.url)+'/api/v2/generate/text/';
-  const job=await json(root+'async',options(c,signal,{prompt,models:c.model?[c.model]:[],params:{max_length:440,temperature:.7,n:1}}));
+  const job=await json(root+'async',options(c,signal,body));
   if(!job.id)throw Error('No job ID');
   const url=root+'status/'+encodeURIComponent(job.id);
   try{
@@ -61,22 +62,18 @@ async function horde(c,prompt,signal){
     if(signal.aborted)fetch(url,{...options(c,AbortSignal.timeout(3000)),method:'DELETE'}).catch(()=>{});
   }
 }
-export async function request(c,system,data,abort){
+export async function request(c,system,data,abort,roleplay=false){
   const k=c.provider,signal=AbortSignal.any([abort,AbortSignal.timeout(k==='horde'?90000:45000)]);
-  const input=JSON.stringify(data),prompt=system+'\nScene data\n'+input+'\nJSON response\n';
+  const payload=prepare(c,system,data,roleplay);
+  const {body}=payload;
+  if(roleplay)c.inspect?.(payload);
   let answer;
-  if(k==='horde')answer=await horde(c,prompt,signal);
+  if(k==='horde')answer=await horde(c,body,signal);
   else if(k==='kobold'){
-    const response=await json(base(c.url)+'/api/v1/generate',options(c,signal,{prompt,max_length:560,temperature:.7}));
+    const response=await json(base(c.url)+'/api/v1/generate',options(c,signal,body));
     answer=response.results?.[0]?.text;
   }else{
-    const text=k==='completion',body={model:c.model,stream:false,max_tokens:620};
-    if(text)body.prompt=prompt;
-    else body.messages=[{role:'system',content:system},{role:'user',content:input}];
-    if(['openrouter','nano'].includes(k)&&['low','medium','high'].includes(c.effort)){
-      body.reasoning={effort:c.effort,exclude:true};
-      body.max_tokens={low:1800,medium:3200,high:5200}[c.effort];
-    }
+    const text=k==='completion';
     const response=await json(text?base(c.url)+'/completions':endpoint(c.url),options(c,signal,body));
     answer=text?response.choices?.[0]?.text:response.choices?.[0]?.message?.content;
   }

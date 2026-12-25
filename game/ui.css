@@ -263,3 +263,24 @@ hr{border:none;border-top:1px solid var(--line);margin:17px 0}
   .jhead{padding-inline:4px;gap:1px;font-size:13px}
   .jhead button:has(svg){min-width:28px}
 }
+#activity{left:14px;top:94px;display:flex;gap:16px;align-items:center;max-width:calc(100% - 158px);padding:8px 9px 8px 13px;border-left:3px solid var(--gold)}
+#activity div{min-width:0}
+#activity strong,#activity small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#activity strong{color:var(--gold);font-size:14px}
+#activity small{margin-top:2px}
+#activity button{min-height:32px;padding:6px 9px;font-size:13px;background:#37373c;gap:5px}
+.paramGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px}
+.paramGrid label{min-width:0;justify-content:flex-end}
+#parameters,#prompts{display:grid;gap:10px}
+#panel :is(#parameters,#prompts) p{margin:0}
+#prompts textarea{font:13px/1.45 ui-monospace,monospace;min-width:0}
+#payload{width:100%;white-space:pre-wrap;overflow-wrap:anywhere}
+#estimate{color:var(--gold)}
+#estimate:empty{display:none}
+@media(max-width:780px),(max-height:570px) and (orientation:landscape){
+  #activity{top:63px;left:7px;gap:9px;max-width:calc(100% - 104px);padding:5px 6px 5px 9px}
+  #activity :is(strong,small){font-size:12px}
+  #activity button{font-size:12px;padding-inline:7px}
+  #activity:not([hidden])~[data-do=continue]{top:119px}
+  .tabs:has([data-do="settingsTab:prompts"]) button{font-size:12px;padding-inline:4px}
+}

@@ -1,3 +1,4 @@
+import {activityState,actionName,interruption} from './interactions.js';
 import {local,perceives,tile,relation,dimensions,locationName,distance} from './world.js';
 import {zones,invitation} from './rooms.js';
 import {range,addEffect,fold} from './engine.js';
@@ -39,7 +40,8 @@ export function perception(s,a,asked,check){
   const rooms=zones(s);
   return {self:card(s,a),place:locationName(s,a),rooms:rooms.map(r=>r.name),
     roomGuide:rooms.map(({name,description})=>({name,description})),
-    controlled:s.controlled,pace:s.options.pace,tone:s.options.tone,request,possibleDestination:request&&invitation(s,request.speech||request.actions)?.name,
+    controlled:s.controlled,pace:s.options.pace,tone:s.options.tone,request,possibleDestination:request?.directive?request.room:request&&invitation(s,request.speech||request.actions)?.name,
+    activity:activityState(s,a),latestInstruction:request?.directive||interruption(request?.speech||''),
     commitment:a.task,route:a.plan,variation:s.retry,direction:short(s.direction,800),
     voices:[...new Set([...(request?.speech?[request.from]:[]),...a.memory.filter(e=>e.kind==='say'&&e.turn===s.turn&&e.from!==a.id&&s.people[e.from]).map(e=>e.from)])],
     notes:short(s.notes,1800),pinned:short(a.pins,2000),recall:recall(a),sitting:a.seated,turn:s.turn,position:[a.x,a.y],movement:range(a),
@@ -47,16 +49,25 @@ export function perception(s,a,asked,check){
     allowedEffects:check&&!a.locked.effects?Object.entries(s.catalog.effects).map(([id,v])=>[id,v.desc]):[]};
 }
 export async function choose(config,s,a,asked,check,signal){
-  const view=perception(s,a,asked,check);
-  const v=await request(config,rules,view,signal);
-  if(!['wait','approach','away','hug','sit','stand','eat','exit','visit','use'].includes(v.action))throw Error('Invalid action');
+  let view=perception(s,a,asked,check);
+  const v=await request({...config,inspect:payload=>{
+    view=payload.view;config.inspect?.(payload,a);
+  }},rules,view,signal,true);
+  if(!['wait','approach','away','hug','sit','stand','eat','exit','visit','use','cancel','interact','end'].includes(v.action))throw Error('Invalid action');
   const present=id=>view.nearby.some(b=>b.id===id);
   if(v.target&&!present(v.target)&&!view.voices.includes(v.target))throw Error('Invalid target');
-  if(['approach','away','hug'].includes(v.action)&&!present(v.target))throw Error('Target out of sight');
+  if(['approach','away','hug','interact'].includes(v.action)&&!present(v.target)
+    &&!(v.action==='approach'&&view.latestInstruction==='recall'&&v.target===view.request?.from))throw Error('Target out of sight');
   const plan={action:v.action,target:v.target||'',say:short(v.say).replace(/^["“]|["”]$/g,''),
     act:short(v.act,220).replace(/^\*|\*$/g,''),mood:short(v.mood,48),remember:short(v.remember,220),
     accept:typeof v.accept==='boolean'?v.accept:undefined,goal:short(v.goal,180),nextGoal:short(v.nextGoal,180),
     effect:view.allowedEffects.some(([id])=>id===v.effect)?v.effect:''};
+  if(v.action==='interact'){
+    plan.label=actionName(v.label);
+    if(!plan.label)throw Error('Missing interaction label');
+    if(view.activity?.status==='active'&&view.activity.with!==v.target)throw Error('Already interacting');
+  }
+  if(v.action==='end'&&!['active','approaching'].includes(view.activity?.status))throw Error('No active interaction');
   if(v.action==='visit'||v.action==='use'){
     if(v.action==='visit'&&view.rooms?.includes(v.room))plan.room=v.room;
     else{
