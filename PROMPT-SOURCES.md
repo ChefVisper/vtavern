@@ -1,0 +1,17 @@
+# NPC prompt and state design
+
+Reviewed December 25, 2026. The executable prompt in [game/prompt.js](game/prompt.js) is original English text. External presets were inspected as reference data. No upstream prompt text, macros, regex packs or extension code is shipped or executed.
+
+## Materials inspected
+
+- dptgreg’s [SillyTavernAI release post](https://www.reddit.com/r/SillyTavernAI/comments/1xlwk7j/new_preset_update_freaky_frankenstein_56_gem4/) links [Freaky Frankenstein 5.6 Internal States Argon](https://www.mediafire.com/file/3es8xaws5bthrgw/Freaky_Frankenstein_5.6_Internal_States_Argon_Edition_%25281%2529.json/file) and [6.0 Micro FrankenWIRE](https://www.mediafire.com/file/rdzuvou7fg8er61/Freaky_Frankenstein_6.0_Micro_FrankenWIRE_%25281%2529.json/file). The retrieved JSON contained 65 and 47 prompt entries respectively. The [later announcement](https://www.reddit.com/r/SillyTavernAI/comments/1yfwnwm/freaky_frankenstein_a_community_built_preset_new/) discussed 5.8 Complete as forthcoming. A newer downloadable release could not be verified.
+- Arif-salah’s [Megumin Suite 11.5 announcement](https://www.reddit.com/r/SillyTavernAI/comments/1y3p3gl/megumin_suite_115_bug_fixes_gemini_jb_and_new/) points to the [Megumin Suite repository](https://github.com/Arif-salah/Megumin-Suite/tree/99a3a6d87c4033e68730cfae5ff524260d00fb99). Inspected the V11 Universal JSON (27 prompt entries), memoryCore, npcBank, notebook worker and keyword retrieval. The Universal preset has extension placeholders. Importing the preset alone would leave important fields empty. The upstream project lists CC BY-NC 4.0.
+- [SillyTavern group chat documentation](https://docs.sillytavern.app/usage/core-concepts/groupchats/) informed active-speaker isolation. Model discovery and optional thinking settings follow the earlier vChat adapters in this repository, [OpenRouter model listing](https://openrouter.ai/docs/api-reference/list-available-models) and [reasoning controls](https://openrouter.ai/docs/guides/best-practices/reasoning-tokens).
+
+## What changed for a tile engine
+
+The stable system message covers one actor, voice, imperfect knowledge, subtext, personal goals, physical constraints and the permitted JSON output. The varying payload includes only that actor’s perspective, public observations, private memory and room names. A visible object uses its tile reference. The engine validates that reference against what the actor saw. Other fields cannot set an actor’s position.
+
+Freaky Frankenstein’s treatment of limited knowledge, positioning and evolving relationships suggested using engine-checked perception and directional changes. Megumin’s separation of character records, current scene and longer-lived facts suggested distinct history, recall and pinned notes. All storage and retrieval here are local to vTavern. Short lists bound context growth. The model never needs a 4,096-tile dump.
+
+The engine accepts one action intent and optional speech or gesture. Seat reservations, current occupancy, reachable tiles, closed doors and remaining movement are checked at execution time. A long walk retains its goal between turns. Its opening line and relationship change are applied once. Recent facts are fallible and editable pinned context takes priority. No prompt can guarantee every model will remember every event or choose the desired response.
