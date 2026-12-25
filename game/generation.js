@@ -53,12 +53,17 @@ function fit(system,template,data,budget){
   const before=cost();
   if(before>budget&&data?.self){
     view=structuredClone(data);
+    // Keep the full description for the closest chat trigger first.
+    for(const action of view.actionCatalog?.slice(1)||[]){
+      if(action.desc?.length>100)action.desc=action.desc.slice(0,99)+'…';
+    }
+    input=render();
     // Keep the current request, the pair state, the route and the newest
     // exchange even in a small window. Trim distant objects first.
     const [x,y]=view.position;
     const dist=o=>{const [i,j]=o.ref.split(',').map(Number);return Math.abs(i-x)+Math.abs(j-y)};
     view.objects.sort((a,b)=>dist(a)-dist(b));
-    for(const [key,keep,oldest] of [['objects',12],['history',4,true],['recall',2],['roomGuide',0],['objects',0],['history',1,true],['recall',0]]){
+    for(const [key,keep,oldest] of [['objects',12],['actionCatalog',8],['history',4,true],['recall',2],['roomGuide',0],['objects',0],['history',1,true],['recall',0],['actionCatalog',1]]){
       const list=view[key];
       while(cost()>budget&&list?.length>keep){
         const n=Math.max(1,Math.ceil((list.length-keep)/2));

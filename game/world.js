@@ -1,9 +1,10 @@
+import {initialActions} from './actions.js';
 import {zoneAt,invalidateRooms} from './rooms.js';
 import {chance,invalidateSound} from './hearing.js';
 import {remember} from './roleplay.js';
 import {furnish,houseRegion,categories} from './house.js';
-export const nodes = s => s.world==='home'?houseRegion:regions;
-export const locationName = (s,a) => zoneAt(s,a)?.name||(s.world==='home'?'Garden':regions[a.node].name);
+export const nodes = s => s.world==='home'?houseRegion:s.world==='blank'?[{name:s.title||'Meadow',about:'Open ground',icon:'Trees',spawn:[32,32]}]:regions;
+export const locationName = (s,a) => zoneAt(s,a)?.name||(s.world==='home'?'Garden':nodes(s)[a.node].name);
 // All coordinates are local to a node. Only edits, never generated terrain, enter a save.
 export const SIZE = 64;
 export const regions = [
@@ -74,7 +75,8 @@ function generate(n,home) {
 export function tile(s,x,y,n=s.node){
   if(!inBounds(x,y)||!nodes(s)[n])return null;
   const id=s.world+":"+n;
-  if(!bases.has(id)) bases.set(id,generate(n,s.world==="home"));
+  if(!bases.has(id))bases.set(id,s.world==='blank'?
+    Array.from({length:SIZE*SIZE},()=>({terrain:'grass',obj:''})):generate(n,s.world==='home'));
   return s.edits[n][key(x,y)]||bases.get(id)[key(x,y)];
 }
 export function paint(s,x,y,type){
@@ -120,7 +122,7 @@ function catalog(){
     ['cap','Felt hat','head','Wide brim.'],['glove','Gloves','hands','Wool-lined leather.'],
     ['ring','Signet ring','ring','Engraved with a bird.']
   ]) clothes[id]={name,slot,desc,color:'#d9bd94'};
-  return {perks,effects,clothes};
+  return {perks,effects,clothes,actions:initialActions()};
 }
 export function person(id,name,x,y,node,look,raw,goal,perks=[],mood='Calm'){
   return {id,name,x,y,node,look,raw,goal,mood,age:'',height:'',weight:'',motivation:'',include:true,
@@ -147,6 +149,11 @@ export function newWorld(world="inn"){
   people.emma.effects.push({id:'tired',left:5});people.emma.seated=true;
   const s={version:2,controlled:'p',tags:[],pending:{},world,notes:'',node:1,turn:1,rounds:[0,0,0],people,order:cast.map(a=>a.id),edits:[{},{},{}],
     catalog:catalog(), log:[], options:{hearing:'classic',overlay:false,neighbors:false,grid:false,labels:true,interval:3,budget:1}};
+  if(world==='blank'){
+    s.node=0;s.rounds=[0];s.edits=[{}];s.order=['p'];
+    s.people={p:person('p','You',32,32,0,0,'A traveler in a new place.','Explore the landscape.')};
+    return s;
+  }
   if(world==='home'){
     s.node=0;s.rounds=[0];s.edits=[{}];s.order=['p','alice','katie'];
     s.people=Object.fromEntries(s.order.map(id=>[id,people[id]]));

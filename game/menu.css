@@ -1,0 +1,83 @@
+body.lobby>header,body.lobby>main{display:none}
+#lobby{height:100dvh;overflow:auto;background:radial-gradient(ellipse at 50% 0%,#302b2970,transparent 70%),#141519;padding:0 clamp(15px,4vw,60px) 42px}
+.menuBox{max-width:1100px;margin:auto}
+.mast,.sectionTitle,.designBar,.startButtons,.heroCast,.overline,.emptySave{display:flex;align-items:center;gap:10px}
+.mast{padding:30px 0 24px;border-bottom:1px solid var(--line)}
+.mast .logo{font-size:32px}
+.mast .logo img{width:43px}
+.mast>span{font-size:12px;color:#999ba3;letter-spacing:1px;padding:4px 8px;border-radius:5px;background:#303035}
+.mast button{margin-left:auto;font-size:14px;background:transparent;color:#c6c5c9}
+.shelves{display:grid;grid-template-columns:clamp(255px,27vw,315px) minmax(0,1fr);gap:clamp(24px,4vw,60px);margin-top:34px}
+.worldList,.detail{min-width:0}
+.sectionTitle{justify-content:space-between;margin:0 0 16px;min-height:35px}
+.sectionTitle h2{font:700 22px Lora,Georgia,serif;margin:0;color:#ede7de}
+#lobby .outline{border:1px solid #ffffff2b;background:#28292ee6}
+#lobby .outline:hover,.mast button:hover{background:#3c3c43}
+.sectionTitle button{font-size:13px;min-height:34px;padding:6px 11px}
+.worldCards,.slotList{display:grid;gap:9px}
+.worldCards button,.slot{justify-content:flex-start;text-align:left;padding:14px;border-radius:12px;min-width:0;gap:14px;border:1px solid #ffffff0e;background:#222328}
+.worldCards button span:nth-child(2),.slot span{min-width:0;flex:1}
+#lobby strong,#lobby small{display:block;overflow:hidden;text-overflow:ellipsis}
+#lobby small{margin-top:4px;font-size:13px}
+.worldCards button>svg,.slot>svg{margin-left:auto;color:#8f9097}
+.emblem{display:grid;place-items:center;width:43px;height:43px;flex:none;border-radius:10px;background:#303138;color:#bbbcc2}
+.worldCards button.selected{border-color:#a88759;background:linear-gradient(100deg,#3a3229,#292729);color:var(--gold)}
+.worldCards .selected .emblem{color:var(--gold);background:#594836}
+.worldCards button:hover,.slot:hover{background:#2d2e35}
+.landscape{position:relative;isolation:isolate;overflow:hidden;min-height:265px;border:1px solid #ffffff1f;border-radius:16px;display:flex;align-items:center}
+.landscape canvas,.landscape:after{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}
+.landscape:after{content:"";z-index:-1;background:linear-gradient(90deg,#19191ff7 0%,#19191fd9 27%,#1414193b 72%,transparent),linear-gradient(0deg,#13141acc,transparent 50%)}
+.coverText{padding:clamp(22px,3vw,40px);width:100%}
+.overline{color:var(--gold);font-size:13px;font-weight:550;letter-spacing:.35px}
+.coverText h1{font:700 clamp(34px,4vw,52px)/1.08 Lora,Georgia,serif;letter-spacing:-1.4px;color:#fff1de;margin:11px 0 14px;overflow-wrap:anywhere;text-shadow:0 2px 12px #19191f}
+.heroCast{gap:0}
+.heroCast img{width:36px;height:36px;object-fit:cover;border:2px solid #242329;border-radius:50%;background:#393a41;margin-right:-5px}
+.startButtons{margin-top:23px;flex-wrap:wrap}
+.startButtons button{min-height:44px;padding:10px 18px}
+.designBar{margin:13px 0 6px;gap:8px}
+.designBar button{flex:1;min-width:0;border-radius:9px;min-height:45px;background:#27282e;border:1px solid var(--line);font-size:14px}
+.designBar button:hover{background:#35363c}
+.designBar button svg{color:var(--gold)}
+.designHelp{padding:3px 0 0;margin-bottom:27px}
+.slot{width:100%}
+.slot em{font-size:10px;letter-spacing:.5px;text-transform:uppercase;font-style:normal;margin-left:5px;padding:3px 5px;background:#3d362f;color:var(--gold);border-radius:4px}
+.slot strong{padding-block:2px}
+.emptySave{border:1px dashed #45454d;border-radius:12px;min-height:90px;color:var(--muted);justify-content:center;text-align:center;font-size:14px;padding:16px}
+#designDock{display:none}
+body.design #designDock{display:flex;align-items:center;gap:9px;background:var(--panel);border-top:1px solid var(--line);padding:8px 14px}
+#designDock strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#designDock .primary{margin-left:auto}
+body.design main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+body.design :is(#turnbar,#journal,[data-do=focus],[data-do=reset]){display:none}
+body.design #scene{grid-column:1;grid-row:1;display:block!important}
+.hasDraft{position:relative}
+.hasDraft:before{content:"";position:absolute;right:4px;top:6px;width:6px;height:6px;border-radius:50%;background:var(--gold);box-shadow:0 0 0 2px var(--panel)}
+.actionRow{display:flex;gap:6px;align-items:stretch}
+.actionRow>button:first-child{min-width:0;flex:1;text-align:left;justify-content:flex-start;white-space:normal;overflow-wrap:anywhere}
+.actionRow>button:last-child{color:var(--gold)}
+#discover{margin-bottom:14px}
+#discover:empty{display:none}
+#panel [data-do^="useAction:"]{white-space:normal;overflow-wrap:anywhere;text-align:left}
+@media(max-width:740px){
+ .mast{padding:16px 0 13px}
+ .mast .logo{font-size:25px}.mast .logo img{width:34px}.mast button{font-size:13px;padding:5px}
+ .shelves{display:flex;flex-direction:column;margin-top:18px;gap:16px}
+ .sectionTitle{margin-bottom:9px;min-height:29px}.sectionTitle h2{font-size:20px}
+ .worldCards{display:flex;overflow-x:auto;scroll-snap-type:x proximity;scrollbar-width:none;gap:7px}
+ .worldCards button{flex:0 0 auto;max-width:88%;scroll-snap-align:start;padding:9px 11px;font-size:13px;gap:7px}
+ .worldCards button>svg,.worldCards small{display:none!important}
+ .emblem{height:27px;width:27px;border-radius:7px}.emblem svg{width:18px}
+ .landscape{min-height:219px}.coverText{padding:21px 16px}.coverText h1{font-size:34px}
+ .landscape canvas{object-position:63% center}
+ .startButtons{margin-top:18px;gap:8px}.startButtons button{min-height:42px;font-size:14px;padding:9px 13px}
+ .designBar{gap:6px}.designBar button{padding:7px 3px;font-size:13px;gap:6px;min-height:41px}
+ .designBar button:nth-child(2){flex:1.24}
+ #lobby small{font-size:12px}.designHelp{margin-bottom:17px}
+ .slot{gap:10px;padding:10px}
+ .emptySave{font-size:13px}
+ #designDock{font-size:12px}body.design #designDock{padding:6px 8px;gap:4px}
+ #designDock button{padding:4px;min-width:30px}
+ #designDock .primary{padding:5px 10px}
+ .tabs:has([data-do="book:actions"]) button{font-size:12px;padding-inline:5px}
+}
+@media(max-width:365px){.designBar button svg{display:none}.startButtons button{padding:7px 9px}}

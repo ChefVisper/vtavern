@@ -204,6 +204,7 @@ export function mini(ctx,s){
     ctx.fillStyle='#f0e8cf';ctx.fillRect(a.x*z,a.y*z,z*1.5,z*1.5);
   }
   const p=playerOf(s);
+  if(p.node!==s.node)return;
   for(const [radius,col] of [[3,'#2c1919'],[2.3,'#ffce71'],[1,'#fff8d9']]){
     ctx.fillStyle=col;ctx.beginPath();ctx.arc((p.x+.5)*z,(p.y+.5)*z,radius*z,0,Math.PI*2);ctx.fill();
   }

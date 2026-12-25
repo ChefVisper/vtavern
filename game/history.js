@@ -4,9 +4,9 @@ function snapshot({catalog,options,notes,...world}){
   return JSON.stringify(world);
 }
 export class Timeline {
-  constructor(state,store){
+  constructor(state,store,slot=state.world){
     this.store=store;
-    this.key='vtavern:timeline:'+state.world;
+    this.key='vtavern:timeline:'+slot;
     this.frames=[{data:snapshot(state),kind:'start'}];
     this.at=0;
     try{

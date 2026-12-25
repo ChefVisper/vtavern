@@ -1,4 +1,4 @@
-# vTavern 0.4
+# vTavern 0.5
 
 A turn-based pixel RPG with local saves, playable offline or with an optional language model. The interface, starter casts and generated NPC dialogue are in English. The old writing desk and the separate classic game are retired.
 
@@ -32,10 +32,18 @@ git pull --ff-only origin main
 node server.mjs
 ```
 
+## Main menu and saves
+
+- Choose **Ember Inn** or **Willow House**. **New game** creates a named save at turn one. **Continue** opens the latest save for the selected world. Select any row in **Saved games** to return to an earlier story. Use **Worlds** in the game header to go back to this menu.
+- To replay the house, select **Willow House → New game**, give the new story a name and start. The old story keeps its turn, dialogue, relationships, buildings, equipment, catalog and character memories.
+- **New world** creates a separate design from an empty 64 × 64 meadow, the original house or the original inn and village. You can enter your own opening scene. It becomes the first log entry and an editable story note.
+- **Build**, **Characters** and **Catalog** in the main menu edit the starting design for future games. Use the mini map to edit another region. Select **New character** or **Generate with AI** to review and add cast members. **Set position** lets you tap a starting tile. **Start as** changes who you control at the beginning. Use **Main menu** to finish editing.
+- Inside a running game, changes belong to that save. Each save has independent progress, undo history and chat drafts. Model connections and generation preferences are shared.
+
 ## Play
 
 - **Worlds** is the first map-pin icon on small screens. Ember Inn preserves the original three regions. Willow House is a separate single region with a furnished home, two bedrooms, sitting room, living room, kitchen, bathroom, en suite, WC, entry, hallway and balcony. Its mini map includes room destinations. Select one to walk toward its center. Spend the remaining AP, end your turn, then press Continue to resume a longer route.
-- Tap open ground to move. Each of eight directions costs 1 AP per step. Chat, doors and other interactions are free once in reach. A normal turn has 6 AP. Only **End turn** advances the clock and NPCs, even at zero AP. Contact requires a cardinal neighbor. A chair is a valid seat but cannot be crossed on the way to a different tile. Each character gets a turn. Tap the turn number to reorder them. Use Space to wait, WASD or the arrows to move, Q/E/Z/C for diagonals and B to build. Solid corners block diagonals. People can swap when a route is blocked or you select Move here / swap.
+- Tap open ground to move. Each of eight directions costs 1 AP per step. Chat, doors and other interactions are free once in reach. A normal turn has 6 AP. Only **End turn** advances the clock and NPCs, even at zero AP. Hugs require a cardinal neighbor. Catalog actions have their own ranges. A chair is a valid seat but cannot be crossed on the way to a different tile. Each character gets a turn. Tap the turn number to reorder them. Use Space to wait, WASD or the arrows to move, Q/E/Z/C for diagonals and B to build. Solid corners block diagonals. People can swap when a route is blocked or you select Move here / swap.
 - Select a character or mention their name. Use double quotes for speech. **You open your arms. "Alice, come hug me."** combines an action with dialogue. Asterisks around an action are optional. The two small buttons above the input wrap selected text. Spoken lines use each speaker’s color.
 - Local narration supports common actions such as **I walk to Alice**, **I sit down** and **I walk to the kitchen**. Freeform gestures and other actions become observed story events. The engine only moves a piece when it recognizes a supported action. Local responses are limited to scripts and simple intent matching. Try telling Alice **"There’s something in your hair."**
 - **Characters → Mind** lets you change seven directional relationship values from 0 to 100 with sliders or numbers. Each direction has its own lock. A model can propose a change of at most five points per dimension for its own character toward a perceived person. Hugs and conversations also have local effects.
@@ -53,15 +61,28 @@ node server.mjs
 ## Interrupting plans and sharing actions
 
 - Select Alice, send **"Go to the bathroom"** and end the turn. Before she gets there, try **"Come back"**, **"Geri gel"** or **"Stop here"** within hearing range. An accepted change replaces the old route before another step. The model can also cancel or redirect a trip on its own turn. An unheard command does not interrupt it.
-- Try **\*Alice ile parmak güreşi yapıyorsun\*** or **\*You thumb wrestle with Alice.\*** The engine approaches a free cardinal neighbor. If you run out of AP, end the turn and choose Continue. Approaching counts as zero turns. A blocked attempt is recorded as failed.
-- The upper-left activity card shows the English name, partner and elapsed turns. Both players share one counter. A move out of reach, a departure, falling asleep, a participant choosing to stop or the **End** button ends the activity. Both characters carry the outcome into the next exchange. The Overview tab shows current and recent outcomes.
-- Local play recognizes common shared activities such as thumb wrestling, chess and dancing. An enabled model can name other activities during its normal NPC response. It receives the state and duration. Recognition of free-form text depends on the model. Narrative activities do not simulate a separate contest or determine a winner.
+### Action catalog
+
+Choose **Catalog → Actions** or open a character and choose **Actions**. Use an existing entry, add one manually, or describe a new one with **Generate with AI**. Each entry has a name, description, color, duration, range and optional comma-separated chat triggers. Example triggers include `play catch` and `parmak güreşi`.
+
+| Range | Distance in tiles | Instant | Continuous |
+| --- | --- | --- | --- |
+| Close | 0–3 | Handshake | Thumb Wrestling |
+| Medium | 4–6 | Hand Signal | Playing Catch |
+| Far | 7–10 | Distant Wave | Charades |
+
+Distance is the sum of the horizontal and vertical differences. A diagonal step still costs 1 AP. Participants must have a clear line of sight in the same region. The acting character can approach or step back into range. If you run out of AP on the way, end the turn and choose **Continue** to resume. A blocked attempt is recorded as failed.
+
+- **Instant** actions finish once in range. The scene log records the result and the character overview shows the recent outcome.
+- **Continuous** actions show the partner and shared turn count in the upper-left card. Try `*Alice ile parmak güreşi yapıyorsun*`. Approaching counts as zero turns. Being too close or too far, losing sight, leaving the region, falling asleep or pressing **End** stops the activity.
+- For an uncatalogued activity, try `*I play chess with Alice.*` and press **End turn**. An enabled model can select an existing action by ID or propose a new one in its normal reply. Local mode recognizes a smaller set of activities including chess. Recognition of free-form text depends on the model. These are roleplay interactions. A chess action has no separate board or automated winner.
+- **Catalog → Actions → Discovered** holds unsaved proposals in this story. Choose **Use** to repeat one, or open it to edit the rules and **Save to catalog**. Check **Also add to future games in this world** to add a new entry to the starting catalog too. Existing playthroughs keep their own copy.
 
 ## Scene tools
 
-- Scene log arrows or Ctrl+Z / Ctrl+Y away from text fields undo and redo up to 30 recent changes per world. This includes building, room tags, control, character state, movement and chat. Catalog definitions, shared notes and preferences stay current. A smaller reload buffer is kept in tab storage where available. A new action after undo replaces the future.
+- Scene log arrows or Ctrl+Z / Ctrl+Y away from text fields undo and redo up to 30 recent changes per save. This includes building, room tags, control, character state, movement and chat. Catalog definitions, shared notes and preferences stay current. A smaller reload buffer is kept in tab storage where available. A new action after undo replaces the future.
 - **Regenerate last turn** replays the most recent completed round from just before End turn. It keeps player inputs and replaces that round's outcome. With AI connected it can incur new provider charges. Local scripts may repeat. Stop cancels the pending result.
-- The **…** menu inserts customizable quick replies and can rewind to edit the last message (Ctrl+Up). Unsent drafts are kept per world and character in the same tab. Ctrl+Enter ends a turn. The notebook offers scene pace, tone and a one-round cue, consumed by a successful AI generation. Pacing and tone affect model writing only.
+- The **…** menu inserts customizable quick replies and can rewind to edit the last message (Ctrl+Up). Unsent drafts are kept per save and character in the same tab. Ctrl+Enter ends a turn. The notebook offers scene pace, tone and a one-round cue, consumed by a successful AI generation. Pacing and tone affect model writing only.
 
 ## Model connections
 
@@ -73,19 +94,19 @@ The default budget is one generated NPC response per turn. The addressed NPC get
 
 ### Prompt and generation controls
 
-Under **Settings → Prompts**, edit the system message and raw input template. Keep one `{{scene}}` placeholder and the structured action contract. **Use compact system** loads a shorter alternative for limited context windows. **Restore defaults** resets both editors. Save to apply changes. **Preview** assembles a selected NPC's request from the current form and snapshot without calling a provider. **Last sent** shows the last NPC request body for this world during the current page session. It excludes connection headers but may include private memories and notes.
+Under **Settings → Prompts**, edit the system message and raw input template. Keep one `{{scene}}` placeholder and the structured action contract. **Use compact system** loads a shorter alternative for limited context windows. **Restore defaults** resets both editors. Save to apply changes. **Preview** assembles a selected NPC's request from the current form and snapshot without calling a provider. **Last sent** shows the last NPC request body for this save during the current page session. It excludes connection headers but may include private memories and notes.
 
 **Settings → Parameters** controls Max context and output, sampling, penalties, seed and stop sequences. Options vary by adapter. Blank fields use defaults. Max context reserves output first. The input estimate uses UTF-8 byte length, so a provider's tokenizer may differ. The app trims less relevant context before making a request, keeping the current request, active interaction and route intact. If the minimum payload still cannot fit, try the compact system, lower output or increase context. Custom templates and parameters persist across worlds in this browser. The connection key remains in tab storage.
 
 ### AI catalog drafts
 
-Choose **Catalog → Perks / Status effects / Clothing → Generate with AI**. Describe an idea in your preferred language. An explicit generation uses your configured model even when automatic AI turns are off and may incur charges. The request includes your idea and the expected format, without the roleplay scene. Review the English draft, edit the name, color, description and tiers, duration or slot as applicable. **Revise idea** lets you try again. Only **Save to catalog** adds an entry.
+Choose **Catalog → Perks / Status effects / Clothing / Actions → Generate with AI**. Describe an idea in your preferred language. An explicit generation uses your configured model even when automatic AI turns are off and may incur charges. The request includes your idea and the expected format, without the roleplay scene. Review the English draft, edit the name, color, description and tiers, duration or slot as applicable. **Revise idea** lets you try again. Only **Save to catalog** adds an entry.
 
 Read the [English roleplay prompt](game/prompt.js) and [source notes](PROMPT-SOURCES.md).
 
 ## Storage and tests
 
-Each world autosaves in the current browser profile and origin. Keep the same browser, host and port when updating. Existing inn saves upgrade in place, preserving progress, custom data and earlier dialogue. Reset affects the selected world. Clearing site data removes local progress. There is no cloud sync.
+World designs and named saves autosave locally in your current browser profile. Keep the same browser, host and port when updating. Pre-0.5 inn and house saves appear as **Original save** under their respective worlds. Starting a new game leaves those saves intact. Clearing site data removes local progress. There is no cloud sync.
 
 ```sh
 npm test

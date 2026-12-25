@@ -1,4 +1,5 @@
-import {session,partner,activityCue,startActivity,endActivity,failedActivity,reconcile,progress,localActivity,interruption,endsActivity} from './interactions.js';
+import {rememberAction,namedAction,temporaryAction} from './actions.js';
+import {inReach,session,partner,activityCue,startActivity,endActivity,failedActivity,reconcile,progress,localActivity,interruption,endsActivity} from './interactions.js';
 import {zones,zoneAt,invitation,matchRoom} from './rooms.js';
 import {chance} from './hearing.js';
 import {walkable,pathTo,route,roomPath,swapStep,interactionPath} from './navigation.js';
@@ -34,13 +35,19 @@ function toggleDoor(s,q){
 export function perform(s,a,plan,budget=range(a)){
   if(!plan||!range(a))return false;
   if(plan.action==='end')return endActivity(s,a);
+  const resuming=plan===a.plan;
   a.plan=null;
   const b=local(s).find(p=>p.id===plan.target && p!==a);
   const action=plan.action;
   const act=t=>record(s,a,t,'act',b?.id);
   if(action==='wait')return true;
   if(action==='cancel'){cancelRoute(s,a);return true}
-  if(action==='interact'&&(!b||!plan.label))return false;
+  if(action==='interact'){
+    if(!b||!plan.label)return false;
+    const definition=resuming&&plan.definition?plan.definition:
+      rememberAction(s,plan.definition||namedAction(s,plan.label)||temporaryAction(plan.label));
+    plan={...plan,definition,label:definition.name};
+  }
   if(action==='interact'&&session(s,a)){
     if(partner(s,a)===b&&session(s,a).name===plan.label)return true;
     return false;
@@ -71,7 +78,21 @@ export function perform(s,a,plan,budget=range(a)){
       if(walkable(s,out.x,out.y,a))path=door.concat(out);
     }
   }
-  if(action==='approach'||action==='hug'||action==='interact'){
+  if(action==='interact'){
+    const band=plan.definition.range;
+    const valid=q=>inReach(s,{...q,node:a.node},b,band);
+    if(valid(a))path=[];
+    else{
+      // For a close activity outside the band, prefer the neighboring tile
+      // when it is reachable this turn. Otherwise stop at the first valid tile.
+      if(band==='close'){
+        const near=route(s,a,q=>distance(q,b)===1&&valid(q),240,false);
+        if(near&&near.length<=budget)path=near;
+      }
+      path??=route(s,a,q=>distance(q,b)>0&&valid(q));
+    }
+  }
+  if(action==='approach'||action==='hug'){
     if(b)path=route(s,a,q=>distance(q,b)===1);
   }
   if(action==='away'&&b){
@@ -100,11 +121,11 @@ export function perform(s,a,plan,budget=range(a)){
   a.spent=(a.spent||0)+budget-ap;
   if(path.length && distance(a,path.at(-1))>0){
     // Keep the movement goal, never replay speech, mood or an effect on the next turn.
-    a.plan={action,target:plan.target,x:plan.x,y:plan.y,room:plan.room,object:plan.object,verb:plan.verb,label:plan.label};
+    a.plan={action,target:plan.target,x:plan.x,y:plan.y,room:plan.room,object:plan.object,verb:plan.verb,label:plan.label,definition:plan.definition};
     if(action==='away'||action==='exit') a.plan.destination=path.at(-1);
     act('moves closer to the destination.');return true;
   }
-  if(action==='interact')return startActivity(s,a,b,plan.label);
+  if(action==='interact')return startActivity(s,a,b,plan.label,plan.definition);
   if(action==='use')return interact(s,a,plan);
   if(action==='visit'&&plan.room)act('arrives in '+plan.room+'.');
   if(action==='hug'&&b&&distance(a,b)===1){
@@ -175,7 +196,7 @@ function scripted(s,a,addressed,message,speaker=playerOf(s)){
     john:[[3,'emma','If I can finish the chorus.'],[8,'emma','Knock twice if I’m still asleep.']],
     mira:[[1,'p','Come closer to the fire. It’ll be a cold night.']],leo:[[1,'p','Last sack, then I’m closing up.']]
   };
-  const line=scenes[a.id]?.find(row=>row[0]===t);
+  const line=!s.customOpening&&scenes[a.id]?.find(row=>row[0]===t);
   if(line&&s.people[line[1]]&&s.people[line[1]].node===s.node&&perceives(s,a,s.people[line[1]],9)){
     return {say:line[2],target:line[1],action:'wait'};
   }
@@ -208,11 +229,14 @@ export function address(s,message,id){
   }
   return cast.filter(a=>chance(s,a,playerOf(s))>0&&range(a)).sort((a,b)=>distance(a,playerOf(s))-distance(b,playerOf(s)))[0];
 }
-function narratedPlan(s,text,target){
+function narratedPlan(s,text,target,infer){
   const t=fold(text);
   if((session(s,playerOf(s))||playerOf(s).plan?.action==='interact')&&endsActivity(text))return {action:'end'};
-  const label=activityCue(text);
-  if(label&&target)return {action:'interact',target:target.id,label};
+  const definition=activityCue(text,s);
+  if(definition&&target){
+    if(infer&&!namedAction(s,definition.name))return null;
+    return {action:'interact',target:target.id,label:definition.name,definition};
+  }
   if(/\b(stand up|stands up|stood up)\b|ayaga kalk/.test(t))return {action:'stand'};
   if(/\b(sit|sits|sat|otur)\b/.test(t))return {action:'sit'};
   if(/\b(hug|hugs|hugged|embrace|embraced)\b|sarild/.test(t)&&target)return {action:'hug',target:target.id};
@@ -260,7 +284,7 @@ export function act(s,input){
   // movement in the same line must not change who heard the invitation.
   for(const part of parts){
     if(part.kind==='act'){
-      const move=narratedPlan(s,part.text,recipient);
+      const move=narratedPlan(s,part.text,recipient,input.infer);
       if(move&&(!execute(move)||p.plan||move.action==='end'))continue;
     }
     const witnesses=record(s,p,part.text,part.kind,recipient?.id);
@@ -409,7 +433,18 @@ export async function advance(s,input={},model){
       d={...d,action:recall?'approach':'cancel',target:speaker.id,say:speech,goal:''};
     }
     if(justEnded&&d?.action==='interact'&&d.target===a.lastActivity.with)d={action:'wait'};
+    const completed=a.lastActivity?.status==='completed'&&a.lastActivity.turn===s.turn;
+    if(completed&&d?.action==='interact'&&a.lastActivity.with===d.target&&a.lastActivity.name===d.label)d={action:'wait'};
+    if(!d&&completed)d={action:'wait',act:'acknowledges the '+a.lastActivity.name+'.'};
     if(!d&&active&&!interrupt&&!requested)d=localActivity(s,a);
+    const agrees=d&&(d.accept===true||d.accept!==false&&d.action==='wait'
+      &&!/\b(no|not|later|but|can[’']t|won[’']t|ama|sonra|hayir)\b/i.test(fold(d.say||''))
+      &&/^(okay|ok\b|yes|sure|of course|all right|let[’']s|tamam|olur|hadi|i[’']ll (come|go|meet|follow|be (right )?there))/i.test(d.say||''));
+    if(!active&&!justEnded&&!completed&&!interrupt&&!requested&&line&&
+      (!d||d.action==='wait'&&d.accept!==false&&(agrees||!d.say&&!d.act))){
+      const definition=activityCue(line.actions||'',s)||activityCue(line.speech||'',s);
+      if(definition&&perceives(s,a,speaker,10))d={...d,action:'interact',target:speaker.id,label:definition.name,definition};
+    }
     if(!d&&requested)d={action:'visit',room:requested.name,target:speaker.id,say:s.retry%2?'I’ll meet you there.':'All right, let’s go.'};
     if(!d&&justEnded&&!requested)d={action:'wait',act:'pauses after '+a.lastActivity.name+'.'};
     if(!d&&!line&&a.plan){pursue(s,a,t);continue}
@@ -434,9 +469,6 @@ export async function advance(s,input={},model){
     if(check&&!a.locked.effects&&d.effect&&!a.effects.some(e=>e.id===d.effect)){
       addEffect(s,a,d.effect);fresh.add(a.id+'|'+d.effect);
     }
-    const agrees=d.accept===true||d.accept!==false&&d.action==='wait'
-      &&!/\b(no|not|later|but|can[’']t|won[’']t|ama|sonra|hayir)\b/i.test(fold(d.say||''))
-      &&/^(okay|ok\b|yes|sure|of course|all right|let[’']s|tamam|olur|hadi|i[’']ll (come|go|meet|follow|be (right )?there))/i.test(d.say||'');
     const room=d.action==='visit'&&d.room?d.room:requested&&agrees?requested.name:null;
     if(room){
       beginTask(s,a,{room,requestedBy:line?.from,goal:d.goal||'Go to '+room,nextGoal:d.nextGoal});

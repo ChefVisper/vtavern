@@ -1,3 +1,4 @@
+import {initialActions} from './actions.js';
 import {newWorld} from './world.js';
 const original={
   "Çamlık": "Pinewood",
@@ -92,6 +93,7 @@ export function upgrade(s){
     s.catalog.clothes={...newWorld().catalog.clothes,...s.catalog.clothes};
     s.world='inn';s.notes='';s.version=2;
   }
+  s.catalog.actions??=initialActions();
   s.tags??=[];s.pending??={};
   if(!s.people[s.controlled])s.controlled=s.people.p?'p':s.order[0];
   s.options.hearing??='classic';s.options.overlay??=false;

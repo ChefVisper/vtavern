@@ -9,11 +9,12 @@ export function viewport(board,get,tap){
   let cx=32.5,cy=32.5,zoom=1,z=32,left=0,top=0,drag=null,hover=null,building=false,ticket;
   function center(onPlayer=true){
     const p=playerOf(get());
+    if(p.node!==get().node)onPlayer=false;
     cx=onPlayer?p.x+.5:32.5;cy=onPlayer?p.y+.5:32.5;draw();
   }
   function reset(){
     zoom=1;
-    center(get().world==='home'||get().turn>1);
+    center();
   }
   function scale(factor){
     zoom=Math.max(.17,Math.min(3,zoom*factor));

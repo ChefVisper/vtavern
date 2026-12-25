@@ -1,3 +1,4 @@
+import {matchAction,namedAction,temporaryAction} from './actions.js';
 import {activityState,actionName,interruption} from './interactions.js';
 import {local,perceives,tile,relation,dimensions,locationName,distance} from './world.js';
 import {zones,invitation} from './rooms.js';
@@ -21,7 +22,7 @@ function card(s,a){
     outfit:Object.values(a.gear).map(id=>c.clothes[id].name)};
 }
 export function perception(s,a,asked,check){
-  const nearby=local(s).filter(b=>a!==b&&perceives(s,a,b,9)).map(b=>({
+  const nearby=local(s).filter(b=>a!==b&&perceives(s,a,b,10)).map(b=>({
     id:b.id,name:b.name,x:b.x,y:b.y,distance:distance(a,b),sitting:b.seated,
     attitude:Object.fromEntries(dimensions.map((k,i)=>[k,relation(a,b.id)[i]])),
     visible:b.perks.filter(p=>s.catalog.perks[p.id].body).map(p=>s.catalog.perks[p.id].name),
@@ -38,9 +39,13 @@ export function perception(s,a,asked,check){
   }
   const request=s.pending?.[a.id];
   const rooms=zones(s);
+  const hint=request&&matchAction(s,[request.actions,request.speech].join(' '));
+  const catalog=Object.entries(s.catalog.actions).sort(([,a],[,b])=>Number(b===hint)-Number(a===hint));
   return {self:card(s,a),place:locationName(s,a),rooms:rooms.map(r=>r.name),
     roomGuide:rooms.map(({name,description})=>({name,description})),
     controlled:s.controlled,pace:s.options.pace,tone:s.options.tone,request,possibleDestination:request?.directive?request.room:request&&invitation(s,request.speech||request.actions)?.name,
+    actionCatalog:catalog.map(([id,{name,desc,duration,range}])=>({id,name,desc,duration,range})),
+    currentAction:s.activities?.find(pair=>pair.ids.includes(a.id))?.definition,
     activity:activityState(s,a),latestInstruction:request?.directive||interruption(request?.speech||''),
     commitment:a.task,route:a.plan,variation:s.retry,direction:short(s.direction,800),
     voices:[...new Set([...(request?.speech?[request.from]:[]),...a.memory.filter(e=>e.kind==='say'&&e.turn===s.turn&&e.from!==a.id&&s.people[e.from]).map(e=>e.from)])],
@@ -63,8 +68,13 @@ export async function choose(config,s,a,asked,check,signal){
     accept:typeof v.accept==='boolean'?v.accept:undefined,goal:short(v.goal,180),nextGoal:short(v.nextGoal,180),
     effect:view.allowedEffects.some(([id])=>id===v.effect)?v.effect:''};
   if(v.action==='interact'){
-    plan.label=actionName(v.label);
-    if(!plan.label)throw Error('Missing interaction label');
+    const entry=view.actionCatalog.find(o=>o.id===v.actionId);
+    if(v.actionId&&!entry)throw Error('Unknown action ID');
+    const label=entry?.name||actionName(v.label);
+    if(!label)throw Error('Missing interaction label');
+    const definition=entry?s.catalog.actions[entry.id]:namedAction(s,label)||temporaryAction(label,{
+      range:v.range,duration:v.duration,desc:short(v.description||v.desc,500),aliases:short(v.aliases,240)});
+    plan.label=definition.name;plan.definition={...definition};
     if(view.activity?.status==='active'&&view.activity.with!==v.target)throw Error('Already interacting');
   }
   if(v.action==='end'&&!['active','approaching'].includes(view.activity?.status))throw Error('No active interaction');

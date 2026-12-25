@@ -495,7 +495,7 @@ test('an unheard change does not overwrite a plan, an actor can reconsider witho
   await advance(s,{},async(_,actor)=>actor===a?{action:'cancel'}:{action:'wait'});
   assert.deepEqual([a.x,a.y],previous);assert.ok(!a.plan);assert.ok(!a.task);
 });
-test('a thumb wrestling session needs cardinal contact and lasts across reload, control and rounds',async()=>{
+test('thumb wrestling approaches close range and lasts across reload, control and rounds',async()=>{
   let s=newWorld('home');
   act(s,{text:'*Alice ile parmak güreşi yapıyorsun*'});
   assert.equal(distance(s.people.p,s.people.alice),1);
@@ -607,7 +607,7 @@ test('native and chat adapters receive only supported sampling options',()=>{
   const high=prepare({provider:'openrouter',effort:'high'},'',perception(s,s.people.alice,false,false),true);
   assert.ok(high.tokens+high.output<=high.limit);
 });
-test('AI catalog proposals validate all three shapes and never reuse the roleplay template',async t=>{
+test('AI catalog proposals validate perk, effect and clothing shapes and never reuse the roleplay template',async t=>{
   const config={url:'https://example.invalid',generation:{systemPrompt:'private persona',rawPrompt:'Private {{scene}}'}};
   let value;
   t.mock.method(globalThis,'fetch',async(_url,init)=>{
@@ -622,4 +622,161 @@ test('AI catalog proposals validate all three shapes and never reuse the rolepla
   value.duration=-1;await assert.rejects(draft('effects'));
   value={...base,slot:'head'};assert.deepEqual(await draft('clothes'),value);
   value.slot='constructor';await assert.rejects(draft('clothes'));
+});
+import {Archive} from '../game/archive.js';
+import {saveAction,namedAction,matchAction} from '../game/actions.js';
+import {inReach} from '../game/interactions.js';
+class BrowserStore {
+  data=new Map();
+  get length(){return this.data.size}
+  key(i){return [...this.data.keys()][i]}
+  getItem(k){return this.data.get(k)??null}
+  setItem(k,v){this.data.set(k,v)}
+}
+test('legacy saves survive starting a new run, template changes and independent undo histories',()=>{
+  const store=new BrowserStore(),archive=new Archive(store);
+  const old=newWorld('home');old.turn=33;old.people.alice.goal='Find the missing painting.';
+  delete old.catalog.actions;
+  const original=JSON.stringify(old);store.setItem('vtavern:willow:1',original);
+  assert.equal(archive.list('home')[0].name,'Original save');
+  assert.equal(archive.load('home').state.catalog.actions.thumb.duration,'continuous');
+  const first=archive.start('home','Spring');
+  assert.notEqual(first.slot.id,'home');assert.equal(first.state.turn,1);
+  assert.throws(()=>archive.start('home','spring'));
+  const h=new Timeline(first.state,store,first.slot.id);
+  first.state.turn=7;h.save(first.state,'round');archive.save(first.slot,first.state);
+  const design=archive.design('home');
+  design.people.p.name='Rowan';paint(design,4,4,'wall');
+  archive.saveDesign('home',design);
+  const next=archive.start('home','Winter');
+  assert.equal(next.state.people.p.name,'Rowan');assert.equal(tile(next.state,4,4).obj,'wall');
+  assert.equal(new Timeline(next.state,store,next.slot.id).at,0);
+  assert.equal(archive.load(first.slot.id).state.people.p.name,'You');
+  assert.equal(new Timeline(archive.load(first.slot.id).state,store,first.slot.id).at,1);
+  assert.equal(store.getItem('vtavern:willow:1'),original);
+  assert.equal(archive.load('home').state.people.alice.goal,old.people.alice.goal);
+  assert.deepEqual(archive.list('home').map(o=>o.turn).sort((a,b)=>a-b),[1,7,33]);
+});
+test('separate custom worlds can share layouts and story names and have independent openings',()=>{
+  const store=new BrowserStore(),archive=new Archive(store);
+  const a=archive.create('North','blank','A cold morning.');
+  const b=archive.create('South','blank');
+  const c=archive.create('Shore','home','The sky is clear.');
+  assert.throws(()=>archive.create(' north ','inn'));
+  assert.equal(archive.worlds().length,5);
+  assert.equal(archive.design(c).log.length,1);
+  assert.equal(archive.design(c).people.alice.memory.length,0);
+  const design=archive.design(a);paint(design,2,3,'wall');archive.saveDesign(a,design);
+  const one=archive.start(a,'A'),two=archive.start(b,'A');
+  assert.notEqual(one.slot.id,two.slot.id);
+  assert.equal(one.state.log[0].text,'A cold morning.');
+  assert.equal(two.state.log.length,0);
+  assert.equal(tile(one.state,2,3).obj,'wall');assert.equal(tile(two.state,2,3).obj,'');
+  assert.equal(archive.list(a).length,1);
+  assert.equal(archive.list('home').length,0);
+});
+test('one broken slot cannot hide or replace unrelated saves',()=>{
+  const store=new BrowserStore(),archive=new Archive(store);
+  store.setItem('vtavern:willow:1','broken');
+  const run=archive.start('home','After the storm');
+  assert.notEqual(run.slot.id,'home');assert.equal(archive.list('home').length,1);
+  assert.equal(archive.unreadable.size,1);assert.equal(store.getItem('vtavern:willow:1'),'broken');
+});
+function meadow(distance){
+  const s=newWorld('blank'),p=s.people.p,alice=s.people.alice=newWorld('home').people.alice;
+  s.order.push('alice');Object.assign(alice,{x:p.x+distance,y:p.y});
+  return {s,p,alice};
+}
+test('close, medium and far use disjoint inclusive Manhattan bands and respect walls',()=>{
+  for(let i=0;i<=11;i++){
+    const {s,p,alice}=meadow(i);
+    assert.equal(inReach(s,p,alice,'close'),i<=3);
+    assert.equal(inReach(s,p,alice,'medium'),i>=4&&i<=6);
+    assert.equal(inReach(s,p,alice,'far'),i>=7&&i<=10);
+  }
+  const {s,p,alice}=meadow(3);
+  alice.y++;assert.ok(inReach(s,p,alice,'medium'));
+  paint(s,p.x+1,p.y,'wall');assert.equal(inReach(s,p,alice,'medium'),false);
+  alice.x=p.x+1;paint(s,p.x,p.y+1,'wall');assert.equal(inReach(s,p,alice,'close'),false);
+});
+test('instant actions complete once, never create a session and spend no AP within range',async()=>{
+  const {s,p,alice}=meadow(3);
+  act(s,{text:'*Alice ile el sıkış*'});
+  assert.equal(activityState(s,p).status,'completed');
+  assert.equal(activityState(s,alice).name,'Handshake');
+  assert.equal(remaining(p),6);assert.ok(!session(s,p));
+  await advance(s,{},async()=>({action:'interact',label:'Handshake',target:'p',definition:s.catalog.actions.handshake}));
+  assert.equal(s.log.filter(e=>e.text.includes('complete')).length,1);
+  assert.equal(s.turn,2);assert.ok(!session(s,alice));
+});
+test('continuous actions reposition both ways and finish on leaving either edge of a band',()=>{
+  for(const [d,after] of [[2,3],[9,7]]){
+    const {s,p,alice}=meadow(d);
+    const def=s.catalog.actions.toss;
+    act(s,{action:'interact',target:'alice',definition:def,label:def.name});
+    assert.ok(inReach(s,p,alice,'medium'));assert.ok(remaining(p)<6);
+    assert.equal(session(s,p).definition.range,'medium');
+    saveAction(s,'toss',{...def,range:'far'});
+    assert.equal(session(s,p).definition.range,'medium');
+    act(s,{action:'walk',x:alice.x-after,y:alice.y});
+    assert.equal(activityState(s,p).status,'ended');
+    assert.equal(session(s,alice),undefined);
+  }
+});
+test('a new chess draft stays outside the catalog until edited, saved and reused via a trigger',async()=>{
+  const {s,p,alice}=meadow(2);
+  act(s,{text:'*Alice ile satranç oyna*',infer:true});
+  assert.equal(s.discoveries,undefined);
+  await advance(s,{},async()=>({action:'wait',accept:true,say:'Yes!'}));
+  assert.equal(session(s,p).name,'Playing Chess');assert.equal(s.discoveries.length,1);
+  const [draft]=s.discoveries;
+  assert.ok(!namedAction(s,draft.name));
+  endActivity(s,alice);
+  saveAction(s,null,{...draft,name:'Blitz',aliases:'satranç, speed chess',range:'medium'},draft);
+  assert.equal(s.discoveries.length,0);
+  assert.equal(matchAction(s,'Alice ile SATRANÇ oyna').name,'Blitz');
+  act(s,{text:'*Alice ile satranç oyna*'});
+  assert.equal(session(s,p).name,'Blitz');assert.ok(inReach(s,p,alice,'medium'));
+  assert.throws(()=>saveAction(s,null,{...draft,duration:'forever'}));
+  assert.throws(()=>saveAction(s,null,{...draft,range:'any'}));
+  assert.throws(()=>saveAction(s,null,{...draft,name:'blitz'}));
+});
+test('model action IDs use catalog rules, reject unknown ids and keep novel actions reviewable',async t=>{
+  const {s,alice,p}=meadow(7);
+  let response={action:'interact',target:'p',actionId:'wave',label:'Fake',duration:'continuous',range:'medium'};
+  t.mock.method(globalThis,'fetch',async()=>Response.json({choices:[{message:{content:JSON.stringify(response)}}]}));
+  const ask=()=>choose({url:'https://example.invalid'},s,alice,true,false,new AbortController().signal);
+  const plan=await ask();assert.equal(plan.label,'Distant Wave');
+  assert.equal(plan.definition.range,'far');assert.equal(plan.definition.duration,'instant');
+  perform(s,alice,plan);assert.equal(activityState(s,p).status,'completed');assert.ok(!s.discoveries);
+  response.actionId='missing';await assert.rejects(ask,/Unknown action ID/);
+  delete response.actionId;response.label='Shadow Puppets';response.description='Trade shadow shapes.';
+  perform(s,alice,await ask());
+  assert.equal(s.discoveries[0].desc,response.description);
+  assert.equal(session(s,p).definition.range,'medium');assert.equal(session(s,p).turns,1);
+});
+test('a route keeps its rules across a catalog edit and reload',()=>{
+  const {s,p}=meadow(13);
+  const signal=s.catalog.actions.signal;
+  act(s,{action:'interact',target:'alice',definition:signal,label:signal.name});
+  assert.equal(activityState(s,p).status,'approaching');
+  saveAction(s,'signal',{...signal,duration:'continuous',range:'close'});
+  const reloaded=upgrade(JSON.parse(JSON.stringify(s)));
+  delete reloaded.people.p.spent;
+  act(reloaded,{action:'continue'});
+  assert.equal(activityState(reloaded,reloaded.people.p).status,'completed');
+  assert.ok(inReach(reloaded,reloaded.people.p,reloaded.people.alice,'medium'));
+});
+test('a matching custom action stays in a small model context with a large catalog',()=>{
+  const {s,alice}=meadow(3);
+  for(let i=0;i<100;i++){
+    saveAction(s,null,{...s.catalog.actions.wave,name:'Custom '+i,aliases:'özel hareket '+i,desc:'scene detail '.repeat(36)});
+  }
+  act(s,{say:'Alice, özel hareket 99',target:'alice'});
+  const scene=perception(s,alice,true,false);
+  const reduced=prepare({provider:'openrouter',generation:{systemPrompt:'Respond in JSON.',context:2200,maxTokens:350}},'',scene,true);
+  assert.ok(reduced.trimmed);
+  assert.equal(reduced.view.actionCatalog[0].name,'Custom 99');
+  assert.equal(scene.actionCatalog.length,108);
+  assert.ok(reduced.tokens+reduced.output<=reduced.limit);
 });

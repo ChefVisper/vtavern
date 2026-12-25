@@ -1,14 +1,30 @@
-import {distance,record} from './world.js';
+import {bands,actionName,namedAction,matchAction,temporaryAction} from './actions.js';
+export {actionName} from './actions.js';
+import {distance,record,perceives,tile} from './world.js';
 import {normalize} from './rooms.js';
 
 // Sessions belong to a pair, independent of which character is controlled.
-// Contact stays cardinal even though walking can be diagonal.
+// A session stays live only inside its action's distance band.
 export const session=(s,a)=>s.activities?.find(pair=>pair.ids.includes(a.id));
 export const partner=(s,a,pair=session(s,a))=>s.people[pair?.ids.find(id=>id!==a.id)];
-const together=(a,b)=>a&&b&&a.node===b.node&&distance(a,b)===1;
+export function inReach(s,a,b,range='close'){
+  if(!a||!b||a.node!==b.node)return false;
+  const [lo,hi]=bands[range],d=distance(a,b);
+  if(d<lo||d>hi||!perceives(s,a,b,10))return false;
+  // A diagonal ray must not slip between two solid corners.
+  const steps=Math.max(Math.abs(a.x-b.x),Math.abs(a.y-b.y));
+  let x=a.x,y=a.y;
+  const solid=(x,y)=>['wall','door','window','lamp'].includes(tile(s,x,y,a.node)?.obj);
+  for(let i=1;i<=steps;i++){
+    const nx=Math.round(a.x+(b.x-a.x)*i/steps),ny=Math.round(a.y+(b.y-a.y)*i/steps);
+    if(x!==nx&&y!==ny&&solid(nx,y)&&solid(x,ny))return false;
+    x=nx;y=ny;
+  }
+  return true;
+}
 const asleep=a=>a.effects.some(e=>e.id==='sleep');
-export const actionName=value=>typeof value==='string'?value.replace(/[<>{}*"\x00-\x1f]/g,' ').trim().split(/\s+/).slice(0,6).join(' ').slice(0,44).trim():'';
 const known=[
+  [/handshake|shake(?:s|ing)? .*hand|el sikis|tokalas/,'Handshake'],
   [/parmak gures|thumb[- ]?(war|wrestl)/,'Thumb Wrestling'],
   [/bilek gures|arm[- ]?wrestl/,'Arm Wrestling'],
   [/elini tut|el ele tutus|hold(?:s|ing)? .*hand|join(?:s|ing)? hands/,'Holding Hands'],
@@ -19,11 +35,14 @@ const known=[
   [/staring contest|bakisma yarismasi/,'Staring Contest'],
   [/playing cards|play cards|iskambil/,'Playing Cards']
 ];
-export function activityCue(text){
+export function activityCue(text,s){
   const t=normalize(text).replaceAll('’',"'");
   if(/\b(watch|watches|think about|talk about|remember|suggest|ask about|do not|not|maybe|izliyor|dusunuyor|hakkinda)\b/.test(t))return;
   if(/\b(stop|finish|end|quit|avoid|bitir|birak|vazgec|don't|never|won't)\b/.test(t))return;
-  return known.find(([pattern])=>pattern.test(t))?.[1];
+  const label=known.find(([pattern])=>pattern.test(t))?.[1];
+  if(!s)return label;
+  const def=matchAction(s,text)||label&&namedAction(s,label);
+  return def||label&&temporaryAction(label,label==='Playing Chess'?{desc:'Take turns making legal moves across a chessboard.',aliases:'chess, satranç'}:{});
 }
 export function interruption(text){
   const t=normalize(text).replaceAll('’',"'");
@@ -45,15 +64,21 @@ export function failedActivity(s,a,name,b,reason){
   record(s,a,'could not start '+name+' — '+reason+'.','act',b?.id);
   return false;
 }
-export function startActivity(s,a,b,label){
+export function startActivity(s,a,b,label,definition){
   const name=actionName(label);
   if(!name)return false;
-  if(!together(a,b))return failedActivity(s,a,name,b,'out of reach');
+  const def=definition||namedAction(s,name)||temporaryAction(name);
+  if(!inReach(s,a,b,def.range))return failedActivity(s,a,name,b,'out of reach');
   if(asleep(a)||asleep(b))return failedActivity(s,a,name,b,'someone is asleep');
   const current=session(s,a);
   if(current&&partner(s,a)===b&&current.name===name)return true;
   if(current||session(s,b))return failedActivity(s,a,name,b,'already busy');
-  const pair={ids:[a.id,b.id],name,turns:1,started:s.turn};
+  if(def.duration==='instant'){
+    for(const actor of [a,b])actor.lastActivity={status:'completed',name,with:actor===a?b.id:a.id,turns:1,turn:s.turn,range:def.range};
+    record(s,a,(a.name==='You'?'complete ':'completes ')+name+' with '+(b.name==='You'?'you':b.name)+'.','act',b.id);
+    return true;
+  }
+  const pair={ids:[a.id,b.id],name,turns:1,started:s.turn,definition:{...def}};
   (s.activities??=[]).push(pair);
   for(const actor of [a,b]){
     if(actor.task)actor.goal=actor.task.previousGoal||'';
@@ -85,7 +110,7 @@ export function endActivity(s,a,reason='ended by participant'){
 export function reconcile(s){
   for(const pair of s.activities||[]){
     const [a,b]=pair.ids.map(id=>s.people[id]);
-    if(!together(a,b))endActivity(s,a||b,'moved apart');
+    if(!inReach(s,a,b,pair.definition?.range))endActivity(s,a||b,'moved apart');
     else if(asleep(a)||asleep(b))endActivity(s,a,'fell asleep');
   }
 }

@@ -28,3 +28,7 @@ The scene controls draw on the older vChat next-instruction and history features
 The full and compact prompts share the same action protocol. They distinguish a new destination, recall, cancellation, a sustained pair activity and its end. The model can propose a label and a next move. The game checks visibility, physical adjacency and elapsed turns independently.
 
 The [vChat generation controls](https://github.com/ChefVisper/vchat-writing/blob/main/src/components/GenerationSettings.tsx) and [prompt inspector](https://github.com/ChefVisper/vchat-writing/blob/main/src/components/PromptInspector.tsx) informed the sampling options, shared preferences and template preview. vTavern builds both preview and live requests with the same adapter. Its scene placeholder contains one character's state and observations. Catalog drafts use a separate single-entry format and require review.
+
+## Version 0.5
+
+NPC requests now include the save’s action catalog. The engine gives a chat-trigger match priority in a short context window. A catalog ID resolves to stored duration and distance rules. If the model proposes a new activity, the game validates the target, label, range and duration, then keeps the proposal in that playthrough for review. The prompt distinguishes completed instant events from ongoing turns. Character and catalog generation requests each receive a separate brief without scene history.

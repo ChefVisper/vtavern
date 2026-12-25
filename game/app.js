@@ -1,15 +1,16 @@
+import {Archive,originals} from './archive.js';
+import {menuContents} from './menu.js';
+import {durations,rangeLabels,namedAction,saveAction} from './actions.js';
 import {activityState,endActivity,reconcile} from './interactions.js';
-import {generateDefinition} from './definitions.js';
+import {generateDefinition,generateCharacter} from './definitions.js';
 import {rules,compactRules} from './prompt.js';
 import {parameters,optionsFrom,prepare,supported,sceneTemplate} from './generation.js';
 import {zones,enclosure,putTag,removeTag,zoneAt} from './rooms.js';
 import {objectActions} from './objects.js';
 import {Timeline} from './history.js';
 import {categories} from './house.js';
-import {upgrade} from './saves.js';
 import {providers,listModels} from './providers.js';
-import {mini} from './art.js';
-import {playerOf,newWorld,nodes,locationName,local,objects,occupant,tile,SIZE,paint,person,tiers,modes,slots,dimensions,relation} from './world.js';
+import {playerOf,newWorld,nodes,locationName,distance,local,objects,occupant,tile,SIZE,paint,person,tiers,modes,slots,dimensions,relation} from './world.js';
 import {advance,act,control,removeActor,remaining,range,travel,addEffect,walkable,pathTo,fold} from './engine.js';
 import {viewport} from './view.js';
 import {icon} from './icons.js';
@@ -18,41 +19,33 @@ import {defaults,choose,fill,endpoint,perception} from './ai.js';
 
 const $=sel=>document.querySelector(sel), panel=$('#panel'), message=$('#message'), target=$('#target');
 const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
-const storage=world=>world==='home'?'vtavern:willow:1':'vtavern:hearth:1';
+const lobby=$('#lobby'),archive=new Archive(localStorage);
+let selected=localStorage.getItem('vtavern:world')||'inn',editing=false,slot,scope='',placing=null;
 const currentKey='vtavern:world',settings='vtavern:connection:1';
 let state=newWorld(), config={...defaults}, busy=false, controller, toastId, building=false, brush='wall', tagging=false;
 const generationKey='vtavern:generation:1',lastRequests=new Map();
 let saveFailed=false;
 try {
-  const world=localStorage.getItem(currentKey)==='home'?'home':'inn';
-  const saved=JSON.parse(localStorage.getItem(storage(world)));
-  state=saved?upgrade(saved):newWorld(world);
   const connection=JSON.parse(sessionStorage.getItem(settings));
   if(connection)Object.assign(config,connection);
 }catch{saveFailed=true}
 try{config.generation=optionsFrom(JSON.parse(localStorage.getItem(generationKey))||{})}
 catch{config.generation={}}
 const player=()=>playerOf(state);
-const timelines=new Map();
-function timeline(fresh=false){
+function timeline(){
   let store;
-  try{
-    store=sessionStorage;
-    if(fresh)store.removeItem('vtavern:timeline:'+state.world);
-  }catch{}
-  if(fresh||!timelines.has(state.world))timelines.set(state.world,new Timeline(state,store));
-  return timelines.get(state.world);
+  try{store=sessionStorage}catch{}
+  return new Timeline(state,store,scope);
 }
-let historyLog=timeline();
+let historyLog;
 function draft(value){
   try{
-    const k='vtavern:draft:'+state.world+':'+state.controlled;
+    const k='vtavern:draft:'+scope+':'+state.controlled;
     if(value===undefined)message.value=sessionStorage.getItem(k)||'';
     else sessionStorage.setItem(k,value);
   }catch{if(value===undefined)message.value=''}
 }
 message.oninput=()=>draft(message.value);
-draft();
 const face=a=>'<img data-id="'+a.id+'" class="avatar" style="--tone:'+colors[a.look]+'" src="'+portrait(a.look)+'" alt="'+esc(a.name)+'">';
 const btn=(doit,html,cls='',title='')=>'<button type="button" data-do="'+doit+'" class="'+cls+'" title="'+esc(title)+'">'+html+'</button>';
 const options=(pairs,selected)=>pairs.map(([id,name])=>'<option value="'+esc(id)+'" '+(String(id)===String(selected)?'selected':'')+'>'+esc(name)+'</option>').join('');
@@ -74,7 +67,11 @@ function toast(text){
 function save(kind,input){
   reconcile(state);
   historyLog.save(state,kind,input);
-  try{localStorage.setItem(storage(state.world),JSON.stringify(state));localStorage.setItem(currentKey,state.world);saveFailed=false}
+  try{
+    if(editing)archive.saveDesign(selected,state);
+    else archive.save(slot,state);
+    saveFailed=false;
+  }
   catch{saveFailed=true;toast('Unable to save. Check browser storage.')}
   $('#saved').innerHTML=saveFailed?icon('CircleAlert',16)+' Save failed':icon('CloudCheck',17)+' Saved';
 }
@@ -113,12 +110,13 @@ let focusedActivity='';
 function render(){
   const p=player(),cast=local(state),time=1170+(state.turn-1)*5;
   const clock=[Math.floor(time/60)%24,time%60].map(n=>String(n).padStart(2,'0')).join(':');
-  $('#mini .nodes').innerHTML=nodes(state).map((r,i)=>'<span class="'+(i===state.node?'here':'')+'" title="'+r.name+'">'+icon(r.icon,12)+'</span>').join('');
+  $('#mini .nodes').innerHTML=nodes(state).map((r,i)=>'<span class="'+(i===state.node?'here':'')+'" title="'+esc(r.name)+'">'+icon(r.icon,12)+'</span>').join('');
   $('#place').innerHTML='<strong>'+icon('MapPin',17)+esc(locationName(state,p))+'</strong><small>'+icon('Crosshair',13)+p.x+', '+p.y+' &nbsp;·&nbsp; '+icon('Footprints',13)+remaining(p)+' AP'+(p.id==='p'?'':' · '+esc(p.name))+'</small>';
+  if(editing)$('#place').innerHTML='<strong>'+icon('MapPin',17)+esc(nodes(state)[state.node].name)+'</strong><small>Start as '+esc(p.name)+'</small>';
   const activity=activityState(state,p),hud=$('#activity');
   const visible=activity&&['active','approaching'].includes(activity.status);
   hud.hidden=!visible||building;
-  const focus=visible&&activity.status==='active'?[state.world,p.id,activity.with].join(':'):'';
+  const focus=visible&&activity.status==='active'?[scope,p.id,activity.with].join(':'):'';
   if(focus&&focus!==focusedActivity)view.framePair(p,state.people[activity.with]);
   focusedActivity=focus;
   if(visible){
@@ -140,13 +138,15 @@ function render(){
   const log=$('#log'); log.innerHTML=logRows(state.log.slice(-50));log.scrollTop=log.scrollHeight;
   $('[data-do="grid"]').classList.toggle('active',state.options.grid);
   for(const b of document.querySelectorAll('nav button'))b.classList.toggle('active',b.dataset.do===(building?'build':'map'));
+  const unsaved=state.discoveries?.some(o=>!namedAction(state,o.name));
+  $('nav [data-do=book]').classList.toggle('hasDraft',!!unsaved);
   for(const b of document.querySelectorAll('#chat button'))b.disabled=busy||building||!range(p);
   message.disabled=busy||building||!range(p);
   $('#end').disabled=building;
   $('#end').title='End turn (Space)';
   $('[data-do=continue]').hidden=busy||building||!p.plan||!remaining(p);
-  $('[data-do=back]').disabled=busy||!historyLog.at;
-  $('[data-do=forward]').disabled=busy||historyLog.at===historyLog.frames.length-1;
+  for(const b of document.querySelectorAll('[data-do=back]'))b.disabled=busy||!historyLog.at;
+  for(const b of document.querySelectorAll('[data-do=forward]'))b.disabled=busy||historyLog.at===historyLog.frames.length-1;
   $('[data-do=retry]').disabled=busy||building||!historyLog.canRetry;
   $('[data-do=notes]').classList.toggle('active',!!state.direction);
   if(building)$('[data-do=undo]').disabled=historyLog.current.kind!=='build'||!historyLog.at;
@@ -162,8 +162,10 @@ function restore(i){
   save();render();view.follow();
 }
 async function turn(input={},retry=false){
-  if(busy||building||panel.open)return;
+  if(busy||building||panel.open||editing||!lobby.hidden)return;
+  const before=(state.discoveries||[]).length;
   if(input.text||input.action){
+    if(input.text)input.infer=!!config.enabled;
     const p=player(),x=p.x;
     if(!range(p))return toast('End your turn until awake.');
     if(!act(state,input)){
@@ -172,7 +174,10 @@ async function turn(input={},retry=false){
     if(x!==p.x&&(p.x===0&&travel(state,state.node-1,true)||p.x===SIZE-1&&travel(state,state.node+1,true)))view.center();
     if(input.text){message.value='';draft('')}
     commit(input.text?'message':'action',input);view.follow();
-    if(!input.text&&p.plan&&!remaining(p))toast('Out of AP. End turn, then continue the route.');
+    if((state.discoveries||[]).length>before)toast('New draft · Catalog → Actions');
+    else if(input.action==='interact'&&p.lastActivity?.turn===state.turn&&p.lastActivity.status==='completed'&&!p.plan)
+      toast(p.lastActivity.name+' · '+state.people[p.lastActivity.with].name+' · Completed');
+    else if(!input.text&&p.plan&&!remaining(p))toast('Out of AP. End turn, then continue the route.');
     return;
   }
   const next=retry?historyLog.retry(state):structuredClone(state);
@@ -185,7 +190,7 @@ async function turn(input={},retry=false){
       if(warning)return;
       $('#mode').textContent=a.name+' is thinking…';
       try{const response=await choose({...config,inspect:({body,tokens,output,limit,trimmed})=>{
-        lastRequests.set(s.world,{body,tokens,output,limit,trimmed,name:a.name,turn:s.turn});
+        lastRequests.set(scope,{body,tokens,output,limit,trimmed,name:a.name,turn:s.turn});
       }},s,a,asked,check,signal);generated=true;return response}
       catch(err){
         if(signal.aborted)throw err;
@@ -197,6 +202,7 @@ async function turn(input={},retry=false){
       state=next;
       save(retry?'retry':'round');view.follow();
       if(warning)toast(warning);
+      else if((state.discoveries||[]).length>before)toast('New draft · Catalog → Actions');
     }
   }catch(err){toast(signal.aborted?'Turn cancelled.':'Turn failed.');if(!signal.aborted)console.error(err)}
   finally{busy=false;render()}
@@ -205,12 +211,14 @@ function tap(q){
   if(busy)return;
   const {x,y}=q,t=tile(state,x,y),a=occupant(state,x,y),p=player();
   if(!t)return toast('Open the mini map to travel.');
+  if(editing&&placing)return positionAt(x,y);
   if(building){
     if(tagging)return labelRoom(x,y);
     if(!paint(state,x,y,brush))return toast('This tile is occupied.');
     commit('build');return;
   }
   if(a)return profile(a.id);
+  if(editing)return toast('Use Build to place objects or Characters to set starting positions.');
   if(!range(p))return toast('End your turn until awake.');
   const actions=objectActions(t);
   if(actions.length){
@@ -254,29 +262,70 @@ function build(active){
   }
   render();
 }
-function savedWorld(world){
-  if(world===state.world)return state;
-  const data=localStorage.getItem(storage(world));
-  return data?upgrade(JSON.parse(data)):newWorld(world);
+function showMenu(id=selected){
+  if(lobby.hidden&&scope){
+    save();
+    if(saveFailed)return;
+  }
+  panel.close();
+  building=false;tagging=false;placing=null;$('#buildbar').hidden=true;
+  document.body.className='lobby';lobby.hidden=false;
+  selected=menuContents(lobby,archive,id,{esc,btn});
+  try{localStorage.setItem(currentKey,selected)}catch{}
 }
-function worldDialog(){
-  dialog('Worlds','Map',sub('Each world has its own characters, buildings, memories and autosave.')+
-    '<div class="worlds">'+['inn','home'].map(id=>{
-      const home=id==='home';
-      return btn('world:'+id,'<canvas width="128" height="128" id="preview-'+id+'"></canvas><strong>'+
-        (home?'Willow House':'Ember Inn')+'</strong><small>'+(home?'1 region · 4+1 home':'3 regions · Tavern and village')+'</small><span>'+
-        (id===state.world?'Playing':localStorage.getItem(storage(id))?'Continue':'Start')+'</span>',id===state.world?'active':'');
-    }).join('')+'</div>');
-  for(const id of ['inn','home'])mini($('#preview-'+id).getContext('2d'),savedWorld(id));
+function enter(data,design=false,hideMenu=true){
+  state=data.state;slot=data.slot;$('#toast').hidden=true;
+  editing=design;scope=design?'design-'+selected:slot.id;
+  historyLog=timeline();
+  target.value='';draft();panel.close();
+  $('main').className='';building=false;tagging=false;placing=null;$('#buildbar').hidden=true;
+  if(hideMenu){
+    document.body.className=editing?'design':'';
+    lobby.hidden=true;
+    $('#designDock strong').textContent='Editing · '+(state.title||originals[selected]);
+    $('#saved').title=editing?'Editing starting world':slot.name;
+    view.reset();render();
+    $('#saved').innerHTML=icon('CloudCheck',17)+' Saved';
+  }
 }
-function changeWorld(id,fresh=false){
-  if(!fresh)save();
-  if(building)build(false);
-  if(!fresh&&saveFailed)return;
-  state=fresh?newWorld(id):savedWorld(id);
-  if(fresh)lastRequests.delete(id);
-  historyLog=timeline(fresh);
-  target.value='';if(fresh)draft('');draft();panel.close();$('main').className='';view.reset();commit();
+function startGame(){
+  const saves=archive.list(selected);
+  let n=saves.length+1;
+  while(saves.some(save=>save.name==='Story '+n))n++;
+  form('New game','BookOpen',sub('Start at turn one with the current world design. Your other saves will stay as they are.')+
+    row(field('Save name','saveName','Story '+n,'text',48)),d=>enter(archive.start(selected,d.saveName)),'Start game');
+  $('[name=saveName]').select();
+}
+function newWorldDialog(){
+  form('Create world','MapPinned',row(field('World name','title','','text',48))+
+    row(select('Starting layout','base',[['blank','Empty meadow · 64 × 64'],['home','Willow House · Original layout'],['inn','Ember Inn · Three regions']],'blank'))+
+    row(area('Opening scene (optional)','opening','',3))+
+    sub('Choose Build, Characters or Catalog on the main menu to customize the starting world.'),d=>{
+      const id=archive.create(d.title,d.base,d.opening);showMenu(id);
+    },'Create world');
+  $('[name=opening]').maxLength=1600;
+}
+function designMode(section){
+  enter({state:archive.design(selected),slot:null},true,section!=='settings');
+  if(section==='settings')return settingsDialog();
+  if(section==='build')return build(true);
+  if(section==='characters')return castDialog();
+  if(section==='catalog')return catalog();
+}
+function placeActor(id){
+  const a=state.people[id];
+  if(a.node!==state.node)return;
+  panel.close();placing=id;
+  toast('Tap an empty starting tile for '+a.name+'.');
+}
+function positionAt(x,y){
+  const a=state.people[placing];
+  if(!a||occupant(state,x,y)||!walkable(state,x,y,a)||tile(state,x,y).obj==='door')return toast('Choose an empty floor tile.');
+  Object.assign(a,{x,y,seated:false});placing=null;commit('build');
+}
+function designRegion(n){
+  if(!nodes(state)[n])return;
+  state.node=n;panel.close();view.reset();render();
 }
 function notesDialog(){
   form('Story notes','NotebookText',sub('Shared story direction for AI turns in this world. For private facts, use the Memory tab of one character.')+
@@ -295,8 +344,8 @@ function notesDialog(){
 function mapDialog(){
   dialog('Region map','Map', '<canvas id="bigmap" width="128" height="128"></canvas>'+
     sub('Each region spans 64 × 64 tiles. Inactive regions are paused.')+list(nodes(state).map((r,i)=>
-      btn('go:'+i,icon(r.icon,22)+'<span><strong>'+r.name+'</strong><small>'+r.about+'</small></span><small class="push">'+(state.node===i?'You are here':'Fast travel')+'</small>',state.node===i?'active':'')).join('')));
-  if(zones(state).length){
+      btn('go:'+i,icon(r.icon,22)+'<span><strong>' +esc(r.name)+'</strong><small>'+esc(r.about)+'</small></span><small class="push">'+(state.node===i?(editing?'Editing':'You are here'):(editing?'Edit region':'Fast travel'))+'</small>',state.node===i?'active':'')).join('')));
+  if(!editing&&zones(state).length){
     const guide=document.createElement('div');guide.className='roomguide';
     guide.innerHTML='<h3>Walk to a room</h3>'+row(zones(state).map(({name,description},i)=>btn('room:'+i,esc(name),'',description)).join(''));
     $('.content').append(guide);
@@ -357,7 +406,7 @@ function generationTabs(){
 }
 function wireGeneration(f){
   f.systemPrompt.maxLength=100000;f.rawPrompt.maxLength=50000;
-  const existing=lastRequests.get(state.world);
+  const existing=lastRequests.get(scope);
   $('[data-do=lastPrompt]').disabled=!existing;
   $('[data-do=previewPrompt]').disabled=!f.previewActor.value;
   const estimate=$('#estimate'),raw=$('#payload');
@@ -407,7 +456,7 @@ function settingsDialog(){
     sub('AI sends notes, character context, observations and relevant memories to the selected provider. Requests can cost money. Use a trusted URL. Local mode needs no key.')+
     '<hr>'+row(check('Show neighboring regions','neighbors',o.neighbors)+check('Tile grid','grid',o.grid)+check('Character names','labels',o.labels)+check('Room names on map','roomNames',o.roomNames))+
     row(field('Status check interval in turns (0 disables)','interval',o.interval,'number'))+
-    row(btn('help',icon('CircleHelp')+' Help')+btn('reset',icon('RotateCcw')+' Reset this world','danger'))+'</div>'+
+    row(btn('help',icon('CircleHelp')+' Help')+(editing?'':btn('reset',icon('RotateCcw')+' Start a new game')))+'</div>'+
     '<div id="hearing" hidden>'+row(select('Hearing mode','hearing',[
       ['all','Everything'],['classic','Classic'],['flow','Advanced']],o.hearing))+
     sub('Everything lets every character hear speech across regions. Inactive regions stay paused. Classic uses distance and line of sight. Advanced carries sound along open paths, with loss through walls and closed doors.')+
@@ -466,18 +515,31 @@ function castDialog(){
   dialog('Characters','Users',list(state.order.map(id=>{
     const a=state.people[id];
     return btn('person:'+id,face(a)+'<span><strong>'+esc(a.name)+(a===player()?' · Playing':'')+'</strong><small>'+esc(locationName(state,a))+' · '+esc(a.mood)+'</small></span><span class="push">'+icon('ChevronRight')+'</span>');
-  }).join(''))+row(btn('newperson',icon('UserPlus')+' New character','primary')+btn('order',icon('ListOrdered')+' Turn order')));
+  }).join(''))+row(btn('newperson',icon('UserPlus')+' New character','primary')+btn('generatePerson',icon('Sparkles',16)+' Generate with AI')+btn('order',icon('ListOrdered')+' Turn order')));
 }
 function handle(action){
   const [cmd,id,k,v]=action.split(':');
   if(cmd==='close')return panel.close();
   if(busy)return cmd==='end'?controller.abort():toast('Finish the current turn first.');
-  if(building&&['worlds','notes','travel','cast','book','order','settings','person'].includes(cmd))return toast('Finish building first.');
+  if(editing&&building&&['cast','book','travel','settings'].includes(cmd))build(false);
+  if(cmd!=='placeActor')placing=null;
+  if(building&&!editing&&['notes','travel','cast','book','order','settings','person'].includes(cmd))return toast('Finish building first.');
   const main=$('main');
   switch(cmd){
     case 'map': main.className='';build(false);view.reset();return;
-    case 'worlds':return worldDialog();
-    case 'world':return changeWorld(id);
+    case 'worlds':case 'finishDesign':return showMenu();
+    case 'world':return showMenu(id);
+    case 'newWorld':return newWorldDialog();
+    case 'startGame':return startGame();
+    case 'loadGame':return enter(archive.load(id));
+    case 'design':return designMode(id);
+    case 'menuSettings':return designMode('settings');
+    case 'placeActor':return placeActor(id);
+    case 'generatePerson':return characterIdea();
+    case 'personActions':return personActions(id);
+    case 'draftAction':return draftAction(+id);
+    case 'tryAction':return useAction(state.discoveries[+id]);
+    case 'useAction':return useAction(state.catalog.actions[id],k);
     case 'notes':return notesDialog();
     case 'wrap':{
       if(message.disabled)return;
@@ -513,7 +575,7 @@ function handle(action){
     case 'control':
       if(control(state,id)){
         target.value='';draft();panel.close();view.center();commit();
-        toast('Playing as '+player().name+'.');
+        toast((editing?'New games start as ':'Playing as ')+player().name+'.');
       }
       return;
     case 'deleteActor':
@@ -543,10 +605,13 @@ function handle(action){
     case 'endActivity':if(endActivity(state,player()))commit('action');return;
     case 'end':return turn();
     case 'settings':return settingsDialog();
-    case 'reset':return dialog('New game','RotateCcw',sub('Reset this world, including its memories and catalog edits? Your other world will be kept.')+row(btn('close','Cancel')+btn('confirmreset','Reset world','danger')));
-    case 'confirmreset':return changeWorld(state.world,true);
+    case 'reset':
+      if(!lobby.hidden||editing)return;
+      save();if(saveFailed)return;
+      return startGame();
     case 'travel':return mapDialog();
     case 'go':{
+      if(editing)return designRegion(+id);
       panel.close();
       if(+id!==state.node&&!travel(state,+id))return toast('Travel failed.');
       view.reset();return commit();
@@ -575,7 +640,7 @@ function handle(action){
     case 'fill':return autoFill(id,k);
     case 'help':return dialog('How to play','CircleHelp',
       '<h3>Words and actions</h3>'+sub('Select someone or use their name. Put speech in double quotes. Describe actions in plain text or between asterisks. Try: *You open your arms.* “Alice, come hug me.” Or type: I walk to Alice.')+
-      '<h3>Shared actions</h3>'+sub('Try *You thumb wrestle with Alice.* Stand directly beside a partner to start. Use End on the activity card or move apart. To interrupt a trip, say “Come back” or “Stop here” within hearing range.')+
+      '<h3>Shared actions</h3>'+sub('Try *You thumb wrestle with Alice.* Use Catalog → Actions to check duration and distance. You move into range automatically. Use End on the activity card or move apart. To interrupt a trip, say “Come back” or “Stop here” within hearing range.')+
       '<h3>Movement</h3>'+sub('Tap a tile or use WASD and Q/E/Z/C for diagonals. A step costs 1 AP. Chat and interactions are free. Only End turn or Space advances time. Continue resumes a longer route after AP refills. Tap a character to swap places or take control.')+
       '<h3>Worlds and turns</h3>'+sub('Use Worlds to switch saves. Pan by dragging. The mini map opens travel and room controls. Tap the turn counter to change the order. Space waits a turn. In Build, use Label inside an enclosed room with a door. Try the hearing overlay in Settings. The arrows undo and redo. Regenerate repeats the last AI turn. Ctrl+Up revises your last line. Ctrl+Enter ends the turn.')+
       '<h3>Characters</h3>'+sub('Change feelings in Mind. Lock a relationship to prevent automatic edits. Use Memory to pin lasting facts. The gear fills gaps using local matching or an extra AI request.'));
@@ -583,7 +648,10 @@ function handle(action){
 }
 document.addEventListener('click',e=>{
   const el=e.target.closest('[data-do]');
-  if(el)handle(el.dataset.do);
+  if(el){
+    try{handle(el.dataset.do)}
+    catch(err){dialog('Could not open','CircleAlert',sub(esc(err.message)))}
+  }
   else if(e.target.matches('#log img[data-id]'))handle('person:'+e.target.dataset.id);
 });
 $('#chat').onsubmit=e=>{e.preventDefault();if(message.value.trim())turn({text:message.value,target:target.value})};
@@ -615,6 +683,7 @@ function revise(confirmed=false){
   draft(message.value);message.focus();
 }
 window.onkeydown=e=>{
+  if(!lobby.hidden)return;
   if(!panel.open&&!building&&!busy&&(e.ctrlKey||e.metaKey)){
     if(e.key==='Enter'){e.preventDefault();return turn()}
     if(e.key==='ArrowUp'){e.preventDefault();return revise()}
@@ -627,7 +696,7 @@ window.onkeydown=e=>{
   if(busy||e.repeat)return;
   if(e.key===' '){e.preventDefault();return turn()}
   if(e.key==='b')return handle('build');
-  if(building)return;
+  if(building||editing)return;
   const q={q:[-1,-1],e:[1,-1],z:[-1,1],c:[1,1],w:[0,-1],a:[-1,0],s:[0,1],d:[1,0],ArrowUp:[0,-1],ArrowLeft:[-1,0],ArrowDown:[0,1],ArrowRight:[1,0]}[e.key];
   if(q){
     e.preventDefault();const x=player().x+q[0],y=player().y+q[1];
@@ -636,22 +705,26 @@ window.onkeydown=e=>{
   }
 };
 
-const catalogs={perks:'Perks',effects:'Status effects',clothes:'Clothing'};
+const catalogs={perks:'Perks',effects:'Status effects',clothes:'Clothing',actions:'Actions'};
 const tabbar=(items,index,action)=>'<div class="tabs">'+items.map(([key,name])=>btn(action+key,name,String(key)===String(index)?'active':'')).join('')+'</div>';
 const symbols={vest:'Shirt',lining:'Ribbon',underwear:'Ribbon',head:'Crown',neck:'Gem',body:'Shirt',coat:'Shirt',hands:'Hand',belt:'Ribbon',legs:'Shirt',feet:'Footprints',ring:'CircleDot'};
-function newPerson(){
+function newPerson(draft={},brief=''){
   const looks=colors.map((_,i)=>'<label style="min-width:38px;flex:0">'+face({id:'',look:i,name:''})+'<input type="radio" name="look" value="'+i+'" '+(!i?'checked':'')+'></label>').join('');
-  form('New character','UserPlus',row(field('Name','name','','text',24))+row(looks)+row(area('Character description','raw','')),d=>{
+  form('New character','UserPlus',(brief?row(btn('reviseCharacter','Revise idea')):'')+
+    row(field('Name','name',draft.name,'text',24)+field('Mood','mood',draft.mood||'Calm','text',40))+
+    row(looks)+row(area('Character description','raw',draft.raw))+row(field('Goal','goal',draft.goal,'text',180)),d=>{
     if(!d.name.trim())throw Error('Enter a name.');
-    const p=player(), id=crypto.randomUUID();
+    const [x0,y0]=nodes(state)[state.node].spawn;
+    const p=player().node===state.node?player():{x:x0,y:y0}, id=crypto.randomUUID();
     for(let r=1;r<=12;r++)for(let x=p.x-r;x<=p.x+r;x++)for(let y=p.y-r;y<=p.y+r;y++){
       if(walkable(state,x,y,p)&&!occupant(state,x,y)&&!tile(state,x,y).obj){
-        state.people[id]=person(id,d.name.trim(),x,y,state.node,+d.look,d.raw,'');
+        state.people[id]=person(id,d.name.trim(),x,y,state.node,+d.look,d.raw,d.goal,[],d.mood||'Calm');
         state.order.push(id);commit();return profile(id);
       }
     }
     throw Error('No nearby tile is free.');
   },'Add character');
+  if(brief)$('[data-do=reviseCharacter]').onclick=()=>characterIdea(brief);
 }
 function profile(id,tab=0){
   const a=state.people[id],c=state.catalog;
@@ -679,14 +752,15 @@ function profile(id,tab=0){
       sub(esc(state.people[current.with]?.name||'Former partner')+' · '+current.turns+' turn'+(current.turns===1?'':'s')+
         (current.reason?' · '+esc(current.reason):'')):'';
     html=row(face(a)+'<div class="grow"><strong>'+esc(a.name)+'</strong><br><small>'+esc(locationName(state,a))+' · '+a.x+', '+a.y+' · '+remaining(a)+' AP</small></div>'+
-      (a.node===state.node&&a!==player()?btn('talk:'+id,icon('MessageCircle',16)+' Talk','primary'):''))+summary+
+      (editing&&a.node===state.node?btn('placeActor:'+id,'Set position','primary'):
+        !editing&&a.node===state.node&&a!==player()?btn('talk:'+id,icon('MessageCircle',16)+' Talk','primary'):''))+summary+
       '<hr>'+heading('profile','Identity',btn('edit:'+id+':profile',icon('Pencil',15),'','Edit'))+
       sub('Age '+(a.age||'—')+' &nbsp; · &nbsp; Height '+(a.height||'—')+' cm &nbsp; · &nbsp; Weight '+(a.weight||'—')+' kg')+
       '<hr>'+group('perks')+'<hr>'+group('effects');
-    if(a!==player())html+='<hr>'+row(btn('control:'+id,icon('UserRound',16)+' Control')+
-      (a.node===state.node?btn('walk:'+a.x+':'+a.y,'Move here / swap'):'')+
+    if(a!==player())html+='<hr>'+row(btn('control:'+id,icon('UserRound',16)+(editing?' Start as':' Control'))+
+      (!editing&&a.node===state.node?btn('walk:'+a.x+':'+a.y,'Move here / swap')+btn('personActions:'+id,icon('Hand',16)+' Actions'):'')+
       btn('deleteActor:'+id,icon('Trash2',15)+' Remove','danger'));
-    if(a.seated&&a===player())html+=row(btn('stand','Stand up'));
+    if(!editing&&a.seated&&a===player())html+=row(btn('stand','Stand up'));
   } else if(tab===1){
     const partners=state.order.filter(v=>v!==id).map(v=>[v,state.people[v].name]);
     html=row('<h3 class="grow">'+esc(a.mood)+'</h3>'+btn('edit:'+id+':mind',icon('Pencil',16)+' Edit'))+
@@ -806,14 +880,71 @@ function removeEntry(id,k,v){
   if(k==='clothes')delete a.gear[v];else a[k]=a[k].filter(e=>e.id!==v);
   commit();profile(id,k==='clothes'||state.catalog[k][v]?.body?2:0);
 }
+function useAction(definition,who){
+  if(!definition||editing)return;
+  const candidates=local(state).filter(b=>b!==player());
+  if(!candidates.length)return dialog('Action','Hand',sub('Add another character to this region first.'));
+  form(definition.name,'Hand',sub(esc(definition.desc))+
+    sub(durations[definition.duration]+' · '+rangeLabels[definition.range]+' tiles')+
+    row(select('Partner','partner',candidates.map(b=>[b.id,b.name+' · '+distance(b,player())+' tiles']),who||target.value))+
+    sub('Distance counts horizontal and vertical tiles. You will move into range if needed. Only movement spends AP.'),d=>{
+      panel.close();
+      turn({action:'interact',label:definition.name,definition,target:d.partner});
+    },'Perform action');
+}
+function personActions(id){
+  const body=Object.entries(state.catalog.actions).map(([key,o])=>btn('useAction:'+key+':'+id,
+    '<div><strong>'+esc(o.name)+'</strong><small>'+durations[o.duration]+' · '+rangeLabels[o.range]+'</small></div>')).join('');
+  dialog('Actions with '+state.people[id].name,'Hand',list(body)+row(btn('book:actions','Action catalog')));
+}
+function discovered(){
+  const choices=(state.discoveries||[]).map((o,i)=>[o,i]).filter(([o])=>!namedAction(state,o.name));
+  if(!choices.length)return '';
+  return '<h3>Discovered · Not saved</h3>'+sub('Try these in this game, or open a draft to edit and save it.')+
+    list(choices.map(([o,i])=>'<div class="actionRow">'+btn('draftAction:'+i,
+      '<div><strong>'+esc(o.name)+'</strong><small>'+durations[o.duration]+' · '+rangeLabels[o.range]+' · Review</small></div>')+
+      btn('tryAction:'+i,'Use')+'</div>').join(''));
+}
+function draftAction(i){
+  const o=state.discoveries[i];
+  if(o)editDefinition('actions',undefined,o,undefined,o);
+}
+function characterIdea(brief=''){
+  if(!config.model?.trim()&&!['kobold','horde'].includes(config.provider))
+    return dialog('Generate character','Sparkles',sub('Choose a provider and model in Settings first. You can also create a character manually.')+
+      row(btn('settings','Settings','primary')+btn('newperson','Create manually')));
+  form('Generate character','Sparkles',row(area('Describe a character','idea',brief,5))+
+    sub('Only the idea and character format are sent to the selected model. Review the draft before adding it. This request may cost money.'),async d=>{
+      const f=$('#panel form'),send=f.querySelector('[type=submit]'),status=$('.error');
+      if(!d.idea.trim()){status.textContent='Describe a character first.';return}
+      const abort=new AbortController(),stop=()=>abort.abort();
+      panel.addEventListener('close',stop,{once:true});
+      send.disabled=true;status.textContent='Creating character…';
+      try{
+        const draft=await generateCharacter(config,d.idea,abort.signal);
+        if(!abort.signal.aborted&&f.isConnected)newPerson(draft,d.idea);
+      }catch(err){if(!abort.signal.aborted)status.textContent='Draft failed. '+err.message}
+      finally{send.disabled=false;panel.removeEventListener('close',stop)}
+    },'Generate draft');
+  $('[name=idea]').maxLength=1600;
+}
+
 function catalog(kind='perks'){
   const defs=state.catalog[kind];
   dialog('Catalog','BookOpen',row('<input aria-label="Search" placeholder="Search catalog…" id="search">'+btn('editdef:'+kind,icon('Plus',16)+' Add','primary'))+
     row(btn('generateDef:'+kind,icon('Sparkles',16)+' Generate with AI'))+
-    '<div class="list" id="results"></div>',tabbar(Object.entries(catalogs),kind,'book:'));
+    (kind==='actions'?'<div id="discover">'+discovered()+'</div>':'')+'<div class="list" id="results"></div>',tabbar(Object.entries(catalogs),kind,'book:'));
+  if($('nav [data-do=book]').classList.contains('hasDraft'))$('[data-do="book:actions"]').classList.add('hasDraft');
   const search=$('#search');
   search.oninput=()=>{
-    const matches=Object.entries(defs).filter(([,o])=>fold(o.name+' '+o.desc).includes(fold(search.value)));
+    const matches=Object.entries(defs).filter(([,o])=>fold(o.name+' '+o.desc+' '+(o.aliases||'')).includes(fold(search.value)));
+    if(kind==='actions'){
+      $('#results').innerHTML=matches.map(([id,o])=>'<div class="actionRow">'+btn('editdef:actions:'+id,
+        '<div class="grow"><strong style="color:'+esc(o.color)+'">'+esc(o.name)+'</strong><small>'+durations[o.duration]+' · '+rangeLabels[o.range]+
+        ' tiles</small><small>'+esc(o.desc)+'</small></div>'+icon('Pencil',15))+
+        (editing?'':btn('useAction:'+id,'Use'))+'</div>').join('')||sub('No matches.');
+      return;
+    }
     $('#results').innerHTML=matches.map(([id,o])=>btn('editdef:'+kind+':'+id,
       '<div class="grow"><strong style="color:'+o.color+'">'+esc(o.name)+(o.levels?.length?' · I–V':'')+(o.slot?' · '+slots[o.slot]:'')+(o.duration?' · '+o.duration+' turns':'')+'</strong><small>'+esc(o.desc)+'</small></div>'+icon('Pencil',15))).join('')||sub('No matches.');
   };search.oninput();
@@ -841,12 +972,15 @@ function definitionIdea(kind,brief=''){
     },'Generate draft');
   $('[name=idea]').maxLength=1600;
 }
-function editDefinition(kind,id,draft,brief){
+function editDefinition(kind,id,draft,brief,source){
   const defs=state.catalog[kind],o=draft||defs[id]||{color:'#eac37d',duration:4},perk=kind==='perks';
-  const review=draft?row('<strong class="grow">AI draft · Not saved</strong>'+btn('reviseIdea','Revise idea')):'';
-  form(catalogs[kind],'BookOpen',review+row(field('Name','name',o.name,'text',40)+field('Color','color',o.color,'color'))+
+  const review=draft?row('<strong class="grow">'+(source?'Discovered':'AI draft')+' · Not saved</strong>'+(brief?btn('reviseIdea','Revise idea'):'')):'';
+  form(catalogs[kind],'BookOpen',review+row(field('Name','name',o.name,'text',kind==='actions'?44:40)+field('Color','color',o.color,'color'))+
     row(area('Description','desc',o.desc,3))+(perk?row(check('Physical trait','body',o.body)+check('Tiered','leveled',o.levels?.length))+
       '<div id="levels" class="list">'+tiers.map((t,i)=>field('Tier '+t,'l'+i,o.levels?.[i],'text',180)).join('')+'</div>':
+      kind==='actions'?row(select('Duration','duration',Object.entries(durations),o.duration)+
+        select('Range in tiles','range',Object.entries(rangeLabels),o.range))+row(field('Chat triggers · comma separated','aliases',o.aliases,'text',240))+
+        (!editing&&!id?row(check('Also add to future games in this world','future',false)):''):
       kind==='effects'?row(field('Default turns','duration',o.duration,'number')):
       row(select('Clothing slot','slot',Object.entries(slots),o.slot))),d=>{
       const def={name:d.name.trim(),desc:d.desc.trim(),color:d.color};
@@ -854,6 +988,17 @@ function editDefinition(kind,id,draft,brief){
       if(perk){
         def.body=!!d.body;def.levels=d.leveled?tiers.map((_,i)=>d['l'+i].trim()):[];
         if(def.levels.some(v=>!v))throw Error('Describe each tier.');
+      }else if(kind==='actions'){
+        const entry={...def,duration:d.duration,range:d.range,aliases:d.aliases};
+        if(d.future&&!editing&&!id){
+          if(namedAction(state,entry.name))throw Error('That action name is already in use.');
+          const design=archive.design(selected);
+          if(namedAction(design,entry.name))throw Error('Already in this world’s starting catalog. Uncheck future games or rename the action.');
+          saveAction(design,null,entry);
+          archive.saveDesign(selected,design);
+        }
+        saveAction(state,id,entry,source);
+        commit();return catalog(kind);
       }else if(kind==='effects'){
         def.duration=+d.duration;
         if(!Number.isInteger(def.duration)||def.duration<1||def.duration>9999)throw Error('Duration must be 1–9999 turns.');
@@ -863,15 +1008,14 @@ function editDefinition(kind,id,draft,brief){
       }
       defs[id||crypto.randomUUID()]=def;commit();catalog(kind);
     },draft?'Save to catalog':'Save');
-  if(draft)$('[data-do=reviseIdea]').onclick=()=>definitionIdea(kind,brief);
+  if(kind==='actions')$('[name=desc]').maxLength=500;
+  if(brief)$('[data-do=reviseIdea]').onclick=()=>definitionIdea(kind,brief);
   if(perk){
     const toggle=$('[name=leveled]');
     toggle.onchange=()=>$('#levels').hidden=!toggle.checked;toggle.onchange();
   }
 }
 
-// Initial render. The inn opens framed around the common room.
-if(!saveFailed)save();
-else toast('Could not load the previous save. Check browser storage.');
-view.reset();
-render();
+// Entering the menu never creates or overwrites a playthrough.
+try{showMenu()}
+catch(err){lobby.textContent='Could not load your worlds. '+err.message}

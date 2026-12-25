@@ -6,9 +6,11 @@
   <meta name="theme-color" content="#191a1e">
   <link rel="icon" href="/game/mug.svg">
   <link rel="stylesheet" href="/game/ui.css">
+  <link rel="stylesheet" href="/game/menu.css">
   <title>vTavern</title>
 </head>
-<body>
+<body class="lobby">
+  <div id="lobby"></div>
   <header>
     <div class="logo"><img src="/game/mug.svg" alt="">vTavern</div>
     <nav>
@@ -51,6 +53,11 @@
       </form>
     </section>
   </main>
+  <div id="designDock"><strong></strong>
+    <button data-do="back" title="Undo design change"><i data-icon="ArrowLeft"></i></button>
+    <button data-do="forward" title="Redo design change"><i data-icon="ArrowRight"></i></button>
+    <button data-do="finishDesign" class="primary">Main menu</button>
+  </div>
   <dialog id="panel"></dialog>
   <script type="module" src="/game/app.js"></script>
 </body>
