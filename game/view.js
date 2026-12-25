@@ -1,0 +1,134 @@
+import {drawTerrain,character,colors,mini} from './art.js';
+import {local,SIZE,regions} from './world.js';
+export function viewport(board,get,tap){
+  const ctx=board.getContext('2d',{alpha:false}), small=document.querySelector('#mini canvas');
+  const miniCtx=small.getContext('2d');
+  let hits=[];
+  let cx=32.5,cy=32.5,zoom=1,z=32,left=0,top=0,drag=null,hover=null,building=false,ticket;
+  function center(onPlayer=true){
+    const p=get().people.p;
+    cx=onPlayer?p.x+.5:32.5;cy=onPlayer?p.y+.5:32.5;draw();
+  }
+  function scale(factor){
+    zoom=Math.max(.17,Math.min(3,zoom*factor));
+    if(Math.abs(zoom-1)<.01)zoom=1;
+    draw();
+  }
+  function cell(e){
+    const box=board.getBoundingClientRect();
+    return {x:Math.floor((e.clientX-box.left-left)/z),y:Math.floor((e.clientY-box.top-top)/z)};
+  }
+  function draw(){
+    const s=get(),w=board.clientWidth,h=board.clientHeight;
+    if(!w||!h)return;
+    const d=Math.min(window.devicePixelRatio||1,2);
+    if(board.width!==Math.round(w*d)||board.height!==Math.round(h*d)){
+      board.width=Math.round(w*d);board.height=Math.round(h*d);
+    }
+    ctx.setTransform(d,0,0,d,0,0);ctx.imageSmoothingEnabled=false;
+    z=Math.max(4,Math.round(zoom*Math.max(Math.min(24,w/16,h/15),Math.min(w/23,h/17))));
+    cx=Math.max(0,Math.min(SIZE,cx));cy=Math.max(0,Math.min(SIZE,cy));
+    left=Math.round(w/2-cx*z);top=Math.round(h/2-cy*z);
+    ctx.fillStyle='#141519';ctx.fillRect(0,0,w,h);
+    const lights=[];
+    for(let ix=Math.floor(-left/z);ix<(w-left)/z;ix++){
+      const shift=Math.floor(ix/SIZE),n=s.node+shift;
+      if(shift&&(!s.options.neighbors||Math.abs(shift)>1||!regions[n]))continue;
+      for(let y=Math.max(0,Math.floor(-top/z));y<Math.min(SIZE,(h-top)/z);y++){
+        drawTerrain(ctx,s,ix-shift*SIZE,y,n,left+ix*z,top+y*z,z,lights);
+      }
+    }
+    ctx.fillStyle='#130e1a38';ctx.fillRect(0,0,w,h);
+    if(z>=10){
+      for(const [x,y,r] of lights){
+        const g=ctx.createRadialGradient(x,y,0,x,y,r*z);
+        g.addColorStop(0,'#ffb34069');g.addColorStop(.45,'#ff8c282d');g.addColorStop(1,'#ff921c00');
+        ctx.fillStyle=g;ctx.fillRect(x-r*z,y-r*z,r*z*2,r*z*2);
+      }
+    }
+    ctx.fillStyle='#13141ac9';ctx.fillRect(0,0,Math.max(0,left),h);
+    ctx.fillRect(left+SIZE*z,0,w,h);
+    if(s.options.grid||building){
+      ctx.lineWidth=1;ctx.strokeStyle='#f5eed12b';ctx.beginPath();
+      for(let i=0;i<=SIZE;i++){
+        ctx.moveTo(left+i*z+.5,top);ctx.lineTo(left+i*z+.5,top+SIZE*z);
+        ctx.moveTo(left,top+i*z+.5);ctx.lineTo(left+SIZE*z,top+i*z+.5);
+      }
+      ctx.stroke();
+    }
+    const shade=ctx.createRadialGradient(w/2,h/2,Math.min(w,h)*.25,w/2,h/2,Math.hypot(w,h)/2);
+    shade.addColorStop(0,'#0c0b1500');shade.addColorStop(.7,'#0c0b1525');shade.addColorStop(1,'#07081191');
+    ctx.fillStyle=shade;ctx.fillRect(0,0,w,h);
+    if(hover){
+      const x=left+hover.x*z,y=top+hover.y*z;
+      ctx.fillStyle='#fff4cf29';ctx.fillRect(x,y,z,z);
+      ctx.strokeStyle='#ffe5aece';ctx.lineWidth=1;ctx.strokeRect(x+.5,y+.5,z-1,z-1);
+    }
+    const labels=[];hits=[];
+    const sorted=local(s).sort((a,b)=>a.y-b.y||a.x-b.x);
+    for(const a of sorted){
+      const x=left+a.x*z,y=top+a.y*z,player=a.id==='p';
+      if(x < -z||x>w+z||y < -z||y>h+z*2)continue;
+      ctx.fillStyle='#100c1788';ctx.beginPath();ctx.ellipse(x+z/2,y+z*.89,z*.5,z*.18,0,0,Math.PI*2);ctx.fill();
+      if(player){
+        ctx.fillStyle='#ffe98433';ctx.fillRect(x,y,z,z);
+        ctx.lineWidth=2;ctx.strokeStyle='#ffcf77';ctx.strokeRect(x+1,y+1,z-2,z-2);
+      }
+      const sw=Math.round(z*1.2),sh=Math.round(sw*(a.seated?1:1.25));
+      hits.push({left:x,top:y+z-sh,right:x+z,bottom:y+z,a});
+      ctx.drawImage(character(a.look),Math.round(x+(z-sw)/2),y+z-sh,sw,sh);
+      if(s.options.labels&&z>=17||player)labels.push({x:x+z/2,y:y+z-sh-4,a,player});
+    }
+    const placed=[];
+    for(const {x,y,a,player} of labels){
+      const font=z>32?13:11;
+      ctx.font='600 '+font+'px system-ui, sans-serif';
+      const name=a.name.length>12?a.name.slice(0,11)+'…':a.name;
+      const bw=Math.ceil(ctx.measureText(name).width)+13,bh=font+7;
+      const bx=Math.round(x-bw/2);
+      let by=Math.round(y-bh-(player?8:0));
+      while(placed.some(r=>Math.abs(r.y-by)<bh+1&&r.x<bx+bw&&r.right>bx))by-=bh+2;
+      hits.push({left:bx,top:by,right:bx+bw,bottom:by+bh,a});
+      placed.push({x:bx,right:bx+bw,y:by});
+      ctx.fillStyle=player?'#f4c37a':'#19171be8';
+      ctx.beginPath();ctx.roundRect(bx,by,bw,bh,5);ctx.fill();
+      if(player){
+        ctx.beginPath();ctx.moveTo(x-5,by+bh+2);ctx.lineTo(x+5,by+bh+2);ctx.lineTo(x,by+bh+7);ctx.fill();
+      }
+      ctx.fillStyle=player?'#2b1d15':'#fff4e5';ctx.textAlign='center';ctx.fillText(name,x,by+font+1);
+    }
+    document.querySelector('output').textContent=Math.round(100*zoom)+'%';
+  }
+  function lazy(){if(!ticket)ticket=requestAnimationFrame(()=>{ticket=null;draw()})}
+  board.onpointerdown=e=>{
+    if(drag||e.button!==0)return;
+    board.setPointerCapture(e.pointerId);
+    drag={x:e.clientX,y:e.clientY,cx,cy,id:e.pointerId,moved:false};
+  };
+  board.onpointermove=e=>{
+    if(!drag){if(e.pointerType==='mouse'){hover=cell(e);lazy()}return}
+    if(drag.id!==e.pointerId)return;
+    const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+    if(Math.hypot(dx,dy)>5)drag.moved=true;
+    if(drag.moved){cx=drag.cx-dx/z;cy=drag.cy-dy/z;hover=null;lazy()}
+  };
+  board.onpointerleave=()=>{hover=null;lazy()};
+  board.onpointercancel=()=>drag=null;
+  board.onpointerup=e=>{
+    if(!drag||drag.id!==e.pointerId)return;
+    if(!drag.moved){
+      const rect=board.getBoundingClientRect(), x=e.clientX-rect.left,y=e.clientY-rect.top;
+      const hit=!building&&hits.findLast(b=>x>=b.left&&x<=b.right&&y>=b.top&&y<=b.bottom);
+      tap(hit?{x:hit.a.x,y:hit.a.y}:cell(e));
+    }
+    drag=null;hover=null;lazy();
+  };
+  board.onwheel=e=>{e.preventDefault();scale(e.deltaY<0?1.25:.8)};
+  new ResizeObserver(lazy).observe(board);
+  return {center,scale,draw,refresh(editing){
+    building=editing;mini(miniCtx,get());draw();
+  },follow(){
+    const a=get().people.p;
+    if(Math.abs(a.x+.5-cx)*z>board.clientWidth*.34||Math.abs(a.y+.5-cy)*z>board.clientHeight*.30)center();
+  }};
+}

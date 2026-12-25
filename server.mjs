@@ -1,10 +1,12 @@
-// Serve only the built bundle. No Vite, npm installation, or LAN listener.
+// Serve the standalone game and the previous writing desk. No Vite, npm installation, or LAN listener.
 import { createServer } from "node:http";
 import { createReadStream, readdirSync } from "node:fs";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const web = join(dirname(fileURLToPath(import.meta.url)), "web");
+const game = join(dirname(web), "game");
+const modules = new Set(readdirSync(game).filter(file => /^[a-z-]+\.(html|css|js|svg)$/.test(file)));
 const files = new Set([
   "/index.html",
   "/valley.webp",
@@ -23,14 +25,17 @@ const types = {
 const port = Number(process.env.PORT || 5173);
 createServer((req, res) => {
   const path = req.url.split("?")[0] || "/";
-  const name = path === "/" ? "/index.html" : path;
-  if (!files.has(name) || !["GET", "HEAD"].includes(req.method)) {
+  const module = path === "/" || path === "/index.html" ? "index.html"
+    : path.startsWith("/game/") ? path.slice(6) : "";
+  const name = path === "/classic" || path === "/classic/" ? "/index.html" : path;
+  const isGame = modules.has(module);
+  if ((!isGame && !files.has(name)) || !["GET", "HEAD"].includes(req.method)) {
     res.writeHead(404).end();
     return;
   }
   res.setHeader(
     "Content-Type",
-    types[extname(name)] || "application/octet-stream",
+    types[extname(isGame ? module : name)] || "application/octet-stream",
   );
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader(
@@ -43,7 +48,7 @@ createServer((req, res) => {
     res.end();
     return;
   }
-  createReadStream(join(web, name))
+  createReadStream(isGame ? join(game, module) : join(web, name))
     .on("error", () => res.writeHead(404).end())
     .pipe(res);
 })
