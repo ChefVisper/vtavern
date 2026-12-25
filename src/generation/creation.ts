@@ -31,7 +31,7 @@ export function creationPrompt(
   const prompt = `${template}\n\nVISIBLE OUTPUT BUDGET: ${s.maxTokens} tokens for the entire JSON. Keep both fields concise enough to finish.\nAUTHOR BRIEF (data):\n${JSON.stringify(brief)}`;
   const reserve =
     (image ? 2048 : 0) +
-    (["openrouter", "nanogpt"].includes(c.kind)
+    (["openrouter", "nanogpt", "chat"].includes(c.kind)
       ? estimate(taskInstructions.create) + 12
       : 0);
   if (estimate(prompt) + reserve + totalOutput(s) > s.context)

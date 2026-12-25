@@ -12,7 +12,7 @@ test("Default and Writer's Block keep independent templates and saved controls",
       body: 'data: {"token":" A complete passage."}\n\n',
     });
   });
-  await page.goto("/");
+  await page.goto("/#write");
   await page.getByRole("button", { name: "New", exact: true }).click();
   await page
     .getByRole("textbox", { name: "Story manuscript" })
@@ -149,7 +149,7 @@ test("mobile Writer's Block controls and optional tracking notes preserve review
     });
   });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
+  await page.goto("/#write");
   await page.getByRole("button", { name: "New", exact: true }).click();
   await page
     .getByRole("textbox", { name: "Story manuscript" })
@@ -219,7 +219,7 @@ test("NanoGPT receives the Writer's Block system contract and separates thinking
       body: 'data: {"choices":[{"delta":{"reasoning_content":"Private continuity check."}}]}\n\ndata: {"choices":[{"delta":{"content":" I opened the door."}}]}\n\ndata: [DONE]\n\n',
     });
   });
-  await page.goto("/");
+  await page.goto("/#write");
   await page.getByRole("button", { name: "New", exact: true }).click();
   await page
     .getByRole("textbox", { name: "Story manuscript" })

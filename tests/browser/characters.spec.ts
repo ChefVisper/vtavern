@@ -38,7 +38,7 @@ test("Chub link import previews complete context; greetings preserve shared stat
       ? route.fulfill({ status: 404, json: { error: "not found" } })
       : route.fulfill({ json: card });
   });
-  await page.goto("/");
+  await page.goto("/#write");
   await page.locator(".cm-editor").waitFor();
   const original = await editorValue(page);
   await page.getByRole("button", { name: "Create", exact: true }).click();
@@ -159,7 +159,7 @@ test("Chub link import previews complete context; greetings preserve shared stat
 test("character JSON import and selecting an alternate opening work without an AI connection", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/#write");
   await page.getByRole("button", { name: "Create", exact: true }).click();
   await page
     .locator("summary")
@@ -219,7 +219,7 @@ test("creative notes send the permissive mode and preserve review until accepted
       },
     });
   });
-  await page.goto("/");
+  await page.goto("/#write");
   await page.getByRole("button", { name: "New", exact: true }).click();
   await page.getByRole("button", { name: "Notebook", exact: true }).click();
   await page.getByRole("button", { name: "Add note", exact: true }).click();

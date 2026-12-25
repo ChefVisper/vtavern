@@ -17,6 +17,7 @@ export function separate(provider: Provider): Provider {
           "Image input needs a vision model on NanoGPT or OpenRouter. Remove the image to use this provider with text.",
         );
       const structured =
+        r.purpose === "game" ||
         r.purpose === "notes" ||
         r.purpose === "create" ||
         r.purpose === "states";

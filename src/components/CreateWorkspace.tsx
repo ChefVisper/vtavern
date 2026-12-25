@@ -83,7 +83,7 @@ export function CreateWorkspace({
             setCharacterLink(d.characterLink);
           if (
             d.connection &&
-            ["kobold", "openai", "horde", "openrouter", "nanogpt"].includes(
+            ["kobold", "openai", "horde", "openrouter", "nanogpt", "chat"].includes(
               d.connection.kind,
             )
           )

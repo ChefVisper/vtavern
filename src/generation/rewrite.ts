@@ -44,7 +44,7 @@ AFTER: ${JSON.stringify(after)}`;
   const budget =
     story.settings.context -
     totalOutput(story.settings) -
-    (["openrouter", "nanogpt"].includes(story.connection.kind)
+    (["openrouter", "nanogpt", "chat"].includes(story.connection.kind)
       ? estimate(taskInstructions.rewrite) + 12
       : 0);
   while (estimate(assemble()) > budget && (before.length || after.length)) {

@@ -11,7 +11,10 @@ export default defineConfig({
   use: {
     baseURL: "http://127.0.0.1:5173",
     headless: true,
-    launchOptions: { args: ["--disable-gpu"] },
+    launchOptions: {
+      executablePath: process.env.CHROMIUM_PATH,
+      args: ["--disable-gpu"],
+    },
   },
   workers: 1,
   reporter: "list",

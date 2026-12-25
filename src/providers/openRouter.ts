@@ -90,6 +90,11 @@ export const openrouter: Provider = {
         ],
         max_tokens: totalOutput(s),
         temperature: s.temperature,
+        ...(s.frequency_penalty
+          ? { frequency_penalty: s.frequency_penalty }
+          : {}),
+        ...(s.presence_penalty ? { presence_penalty: s.presence_penalty } : {}),
+        ...(s.top_a ? { top_a: s.top_a } : {}),
         top_p: s.top_p,
         top_k:
           !options?.supported_parameters ||
@@ -127,7 +132,8 @@ export const openrouter: Provider = {
                 }
             : { enabled: false, exclude: false },
         response_format:
-          (r.purpose === "notes" ||
+          (r.purpose === "game" ||
+            r.purpose === "notes" ||
             r.purpose === "create" ||
             r.purpose === "states") &&
           options?.supported_parameters?.includes("response_format")
@@ -171,7 +177,8 @@ export const openrouter: Provider = {
     const thoughts = reasoningText(data.choices?.[0]?.message);
     if (thoughts) r.onReasoning?.(thoughts);
     if (
-      (r.purpose === "notes" ||
+      (r.purpose === "game" ||
+        r.purpose === "notes" ||
         r.purpose === "create" ||
         r.purpose === "states") &&
       data.choices?.[0]?.finish_reason === "length"

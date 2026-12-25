@@ -1,3 +1,4 @@
+import { chatEndpoints } from "../providers/chat";
 import { useEffect, useRef, useState } from "react";
 import {
   defaults,
@@ -60,22 +61,34 @@ export function ConnectionPanel({
       <Field label="Provider">
         <select
           disabled={modelOnly}
-          value={c.kind}
+          value={
+            c.kind === "chat"
+              ? Object.keys(chatEndpoints).find(
+                  (k) => chatEndpoints[k] === c.url,
+                ) || "chat"
+              : c.kind
+          }
           onChange={(e) => {
-            const kind = e.target.value as Connection["kind"];
+            const endpoint = chatEndpoints[e.target.value];
+            const kind = (
+              endpoint ? "chat" : e.target.value
+            ) as Connection["kind"];
             patch({
               connection: {
                 kind,
                 url:
-                  kind === "kobold"
-                    ? "http://localhost:5001"
-                    : kind === "openai"
-                      ? "http://localhost:1234/v1"
-                      : kind === "openrouter"
-                        ? "https://openrouter.ai/api/v1"
-                        : kind === "nanogpt"
-                          ? "https://api.nano-gpt.com/api/v1"
-                          : "https://aihorde.net",
+                  endpoint ||
+                  (kind === "chat"
+                    ? "http://localhost:1234/v1"
+                    : kind === "kobold"
+                      ? "http://localhost:5001"
+                      : kind === "openai"
+                        ? "http://localhost:1234/v1"
+                        : kind === "openrouter"
+                          ? "https://openrouter.ai/api/v1"
+                          : kind === "nanogpt"
+                            ? "https://api.nano-gpt.com/api/v1"
+                            : "https://aihorde.net"),
                 model: "",
               },
             });
@@ -89,6 +102,12 @@ export function ConnectionPanel({
           <option value="horde">AI Horde</option>
           <option value="openrouter">OpenRouter</option>
           <option value="nanogpt">NanoGPT</option>
+          {Object.keys(chatEndpoints).map((k) => (
+            <option key={k} value={k}>
+              {k}
+            </option>
+          ))}
+          <option value="chat">Custom chat completions</option>
         </select>
       </Field>
       <Field
@@ -142,7 +161,9 @@ export function ConnectionPanel({
             setFetchingModels(true);
             setModelError("");
             try {
-              const found = await providers[c.kind].listModels(c, apiKey);
+              const found = (
+                await providers[c.kind].listModels(c, apiKey)
+              ).sort((a, b) => a.localeCompare(b));
               if (version !== request.current) return;
               setModels(found);
               void storage.setPref(catalogKey, found).catch(() => {

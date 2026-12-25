@@ -43,7 +43,7 @@ export function exportProject(s: Story, books?: Lorebook[]) {
 export function importProject(raw: string): Story {
   const d = JSON.parse(raw);
   if (d.format !== "margin-project" || ![1, 2].includes(d.version) || !d.story)
-    throw new Error("This is not a supported Margin project.");
+    throw new Error("This is not a supported vTavern or vChat project.");
   const s = d.version === 2 ? unpackStory(d) : d.story;
   const base = newStory();
   if (
@@ -127,7 +127,7 @@ export function importProject(raw: string): Story {
   )
     throw new Error("Invalid memory.");
   if (
-    !["kobold", "openai", "horde", "openrouter", "nanogpt"].includes(
+    !["kobold", "openai", "horde", "openrouter", "nanogpt", "chat"].includes(
       s.connection?.kind,
     ) ||
     typeof s.connection.url !== "string" ||
@@ -159,7 +159,7 @@ export function importProject(raw: string): Story {
     throw new Error("Invalid note connection mode.");
   if (
     s.noteConnection &&
-    (!["kobold", "openai", "horde", "openrouter", "nanogpt"].includes(
+    (!["kobold", "openai", "horde", "openrouter", "nanogpt", "chat"].includes(
       s.noteConnection.kind,
     ) ||
       typeof s.noteConnection.url !== "string" ||
@@ -194,7 +194,7 @@ export function importProject(raw: string): Story {
           Number.isFinite(t.at) &&
           typeof t.text === "string" &&
           typeof t.model === "string" &&
-          ["kobold", "openai", "horde", "openrouter", "nanogpt"].includes(
+          ["kobold", "openai", "horde", "openrouter", "nanogpt", "chat"].includes(
             t.provider,
           ) &&
           ["writing", "notes", "rewrite", "create", "states", "game"].includes(

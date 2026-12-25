@@ -28,7 +28,7 @@ test("rewrite previews a middle passage, applies atomically and rejects stale te
       body: 'data: {"token":"Her meaning was clear."}\n\ndata: [DONE]\n\n',
     });
   });
-  await page.goto("/");
+  await page.goto("/#write");
   const original = "Start.\n\nHer sentence was unclear.\n\nEnd.";
   await setEditorText(page, original);
   const from = original.indexOf("Her"),
@@ -106,7 +106,7 @@ test("OpenRouter samplers and incomplete sentence trimming persist", async ({
       body: 'data: {"choices":[{"delta":{"content":" Her face brightened. She looked at her with..."}}]}\n\ndata: [DONE]\n\n',
     });
   });
-  await page.goto("/");
+  await page.goto("/#write");
   await page.getByRole("button", { name: "Connection", exact: true }).click();
   await page.getByLabel("Provider", { exact: true }).selectOption("openrouter");
   await page.getByLabel("API key · saved on this device").fill("fake-key");
@@ -141,7 +141,7 @@ test("OpenRouter samplers and incomplete sentence trimming persist", async ({
 test("large history is saved compactly and remains editable after reload", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/#write");
   await page.locator(".cm-editor").waitFor();
   const base = "A long manuscript paragraph.\n\n".repeat(10000);
   await page.evaluate(async (base) => {
@@ -207,7 +207,7 @@ test("large history is saved compactly and remains editable after reload", async
 test("undo history defaults to 20 and keeps the selected limit after reload", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/#write");
   await page.getByRole("button", { name: "Main settings" }).click();
   const limit = page.getByRole("slider", { name: "Undo history" });
   await expect(limit).toHaveValue("20");
@@ -234,7 +234,7 @@ test("undo history defaults to 20 and keeps the selected limit after reload", as
 test("old workspace preferences and records open in the writing editor", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/#write");
   await page.locator(".cm-editor").waitFor();
   await page.evaluate(async () => {
     const path = "/src/store.ts";
@@ -273,7 +273,7 @@ test("old workspace preferences and records open in the writing editor", async (
 test("numeric settings accept intermediate text and validate the final value", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/#write");
   const settings = page.getByRole("button", { name: "Settings", exact: true });
   await settings.click();
   const context = page.getByRole("spinbutton", {

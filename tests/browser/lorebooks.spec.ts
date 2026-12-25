@@ -56,7 +56,7 @@ test("large lorebooks paginate editing without dropping entries from export or c
       content: `Fact ${i + 1}`,
     })),
   };
-  await page.goto("/");
+  await page.goto("/#write");
   await openImport(page);
   await page.getByLabel("Lorebook JSON").setInputFiles({
     name: "large.json",
@@ -97,7 +97,7 @@ test("shared JSON lorebooks retain per-story activation, edits and portable expo
   page,
   context,
 }) => {
-  await page.goto("/");
+  await page.goto("/#write");
   await page.getByRole("button", { name: "New", exact: true }).click();
   await setEditorText(page, "Mira waited.");
   await openImport(page);
@@ -159,7 +159,7 @@ test("shared JSON lorebooks retain per-story activation, edits and portable expo
   const fresh = await context.browser()!.newContext();
   try {
     const other = await fresh.newPage();
-    await other.goto("http://127.0.0.1:5173/");
+    await other.goto("http://127.0.0.1:5173/#write");
     await other.getByRole("textbox", { name: "Story manuscript" }).waitFor();
     await other.evaluate(async (raw) => {
       const storePath = "/src/store.ts",
@@ -192,7 +192,7 @@ test("shared JSON lorebooks retain per-story activation, edits and portable expo
 test("legacy lore migration preserves old text and history and commits only once", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/#write");
   await page.getByRole("textbox", { name: "Story manuscript" }).waitFor();
   await page.evaluate(async () => {
     const storePath = "/src/store.ts",
@@ -256,7 +256,7 @@ test("Chub links preview repository data; failures preserve the shared library",
         : { node: { id: 123 } },
     });
   });
-  await page.goto("/");
+  await page.goto("/#write");
   await openImport(page);
   await page.getByLabel("Lorebook link").fill("chub.ai/lorebooks/user/city");
   await page
@@ -300,7 +300,7 @@ test("shared lore reaches writing only when selected; deletion clears all storie
       body: 'data: {"token":" She smiled."}\n\n',
     });
   });
-  await page.goto("/");
+  await page.goto("/#write");
   await page.getByRole("button", { name: "New", exact: true }).click();
   await setEditorText(page, "Mira waited.");
   await openImport(page);
@@ -360,7 +360,7 @@ test("Writer's Block echoes are cleaned with atomic undo/retry and both defaults
         .join(""),
     });
   });
-  await page.goto("/");
+  await page.goto("/#write");
   await page.getByRole("button", { name: "New", exact: true }).click();
   await setEditorText(page, "You walked with a");
   await page.getByRole("button", { name: "Settings", exact: true }).click();

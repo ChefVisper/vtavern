@@ -202,7 +202,7 @@ export function buildPrompt(story: Story, library: Lorebook[] = []) {
     0,
     story.settings.context -
       totalOutput(story.settings) -
-      (["openrouter", "nanogpt"].includes(story.connection.kind)
+      (["openrouter", "nanogpt", "chat"].includes(story.connection.kind)
         ? estimate(taskInstruction("writing", story.writingPreset)) + 12
         : 0),
   );

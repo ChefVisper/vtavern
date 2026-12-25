@@ -65,7 +65,7 @@ export function PromptInspector({
           Add both {"{{context}}"} and {"{{story}}"} before continuing.
         </p>
       )}
-      {["openrouter", "nanogpt"].includes(story.connection.kind) && (
+      {["openrouter", "nanogpt", "chat"].includes(story.connection.kind) && (
         <details>
           <summary>
             {story.connection.kind === "openrouter" ? "OpenRouter" : "NanoGPT"}{" "}

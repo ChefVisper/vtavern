@@ -2,31 +2,31 @@
   font-family: Arial, Helvetica, sans-serif;
   font-synthesis: none;
   color-scheme: light;
-  --bg: #e8edf2;
-  --panel: #e0e7ef;
-  --card: #f9fbfd;
-  --text: #192839;
-  --ai-passage: #355779;
-  --muted: #53667b;
-  --border: #bcc9d7;
-  --accent: #36577f;
-  --accent-bg: #cedbeb;
-  --hover: #d0dcea;
-  --bar: #d4dfeb;
+  --bg: #e8f0ea;
+  --panel: #e4f0e9;
+  --card: #f9fcf9;
+  --text: #1c3025;
+  --ai-passage: #27614d;
+  --muted: #516b5f;
+  --border: #b4cbbf;
+  --accent: #26664d;
+  --accent-bg: #d1e6d9;
+  --hover: #c4dfce;
+  --bar: #d8e9df;
 }
 [data-theme="dark"] {
   color-scheme: dark;
-  --bg: #182430;
-  --panel: #1c2a39;
-  --card: #0c161e;
-  --text: #e0e7ef;
-  --ai-passage: #b9cfe9;
-  --muted: #a3b3c7;
-  --border: #354962;
-  --accent: #3d5a80;
-  --accent-bg: #314b6e;
-  --hover: #405c7f;
-  --bar: #304869;
+  --bg: #101c18;
+  --panel: #172922;
+  --card: #0c1713;
+  --text: #e4f0e9;
+  --ai-passage: #b6dec6;
+  --muted: #a4bbae;
+  --border: #344e43;
+  --accent: #28694e;
+  --accent-bg: #234635;
+  --hover: #306046;
+  --bar: #193d2e;
 }
 .main-settings-backdrop {
   position: fixed;
@@ -106,7 +106,7 @@ input:focus-visible,
 textarea:focus-visible,
 select:focus-visible,
 summary:focus-visible {
-  outline: 2px solid #83b3f0;
+  outline: 2px solid #8ee6b0;
   outline-offset: 1px;
 }
 input,
@@ -127,13 +127,13 @@ textarea {
 }
 input[type="range"] {
   padding: 0;
-  accent-color: #88acd9;
+  accent-color: #78d9a1;
   cursor: pointer;
 }
 input[type="checkbox"] {
   width: 17px;
   height: 17px;
-  accent-color: #759aca;
+  accent-color: #67c691;
 }
 p {
   line-height: 1.5;
@@ -171,7 +171,7 @@ pre {
   overflow-wrap: anywhere;
 }
 a {
-  color: #91b8ee;
+  color: #8cd8b3;
 }
 .app {
   height: 100dvh;
@@ -333,7 +333,7 @@ a {
   resize: none;
   overflow: hidden;
   outline: none !important;
-  caret-color: #aaccff;
+  caret-color: #93e9b5;
 }
 .prompt-template {
   min-height: 210px;
@@ -399,11 +399,13 @@ a {
   background: transparent;
   min-height: 40px;
 }
-.branch-popup button:hover, .branch-popup button:focus-visible,
+.branch-popup button:hover,
+.branch-popup button:focus-visible,
 .branch-popup .branch-remove {
   background: var(--hover);
 }
-.branch-choice, .branch-new {
+.branch-choice,
+.branch-new {
   flex: 1;
   min-width: 0;
   justify-content: flex-start;
@@ -478,7 +480,7 @@ a {
   color: #fff;
 }
 .primary:hover {
-  background: #496c98;
+  background: #33845f;
 }
 .continue {
   min-width: 105px;
@@ -727,7 +729,7 @@ summary svg {
 }
 .review {
   padding: 10px;
-  border: 1px solid #7793b5;
+  border: 1px solid #68977b;
   border-radius: 3px;
   background: var(--card);
   margin: 10px 0;
@@ -1161,7 +1163,7 @@ summary svg {
   position: absolute;
   width: 5px;
   height: 5px;
-  background: #b9e0ff;
+  background: #b9ffcc;
   border-radius: 50%;
   top: 3px;
   right: 3px;
@@ -1262,5 +1264,31 @@ summary svg {
   }
   .main-nav {
     flex-wrap: wrap;
+  }
+}
+@media (max-width: 700px) {
+  .topbar {
+    flex-wrap: wrap;
+  }
+  .main-nav {
+    flex: 1 1 100%;
+    justify-content: space-between;
+  }
+  .main-nav button {
+    padding: 6px 5px;
+    flex: 1;
+  }
+  .topbar .document-name {
+    order: 0;
+    width: 0;
+    flex: 1;
+    height: 32px;
+  }
+  .top-actions {
+    gap: 4px;
+  }
+  .top-actions button {
+    min-width: 34px;
+    min-height: 32px;
   }
 }

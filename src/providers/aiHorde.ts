@@ -14,7 +14,7 @@ export const horde: Provider = {
     const headers = {
       "Content-Type": "application/json",
       apikey: r.key || "0000000000",
-      "Client-Agent": "Margin:1.0:local",
+      "Client-Agent": "vTavern:1.0:local",
     };
     const p = nativeParams(r);
     const { prompt, ...params } = p;

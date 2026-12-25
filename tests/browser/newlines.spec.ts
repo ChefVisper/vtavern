@@ -6,7 +6,7 @@ test.use({ ...devices["Pixel 7"] });
 test("Android Enter and soft-keyboard line breaks create persisted paragraphs", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/#write");
   await setEditorText(page, "First line.");
   const editor = page.getByRole("textbox", { name: "Story manuscript" });
   await expect(editor).toHaveAttribute("enterkeyhint", "enter");
@@ -74,7 +74,7 @@ test("streamed AI paragraphs retain visible line breaks and undo as one passage"
           .join("") + "data: [DONE]\n\n",
     });
   });
-  await page.goto("/");
+  await page.goto("/#write");
   const before = "She looked at her with";
   await setEditorText(page, before);
   await page.getByRole("button", { name: "Write", exact: true }).click();

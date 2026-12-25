@@ -70,7 +70,7 @@ export function isInternalStateRecord(
     r.blocks.reduce((sum, b) => sum + b.content.length, 0) <= maxRecord &&
     typeof r.model === "string" &&
     r.model.length <= 500 &&
-    ["kobold", "openai", "horde", "openrouter", "nanogpt"].includes(
+    ["kobold", "openai", "horde", "openrouter", "nanogpt", "chat"].includes(
       r.provider,
     ) &&
     ["ai", "manual"].includes(r.source)
@@ -271,7 +271,7 @@ export function buildInternalStatePrompt(
     story.settings.context -
     c.maxTokens -
     c.thinkingMaxTokens -
-    (["openrouter", "nanogpt"].includes(noteConnection(story).kind)
+    (["openrouter", "nanogpt", "chat"].includes(noteConnection(story).kind)
       ? estimate(taskInstruction("states")) + 12
       : 0);
   const assemble = (text: string, trimmed: boolean) =>

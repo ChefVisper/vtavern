@@ -1,27 +1,72 @@
-# Margin
+# vTavern
 
-A local-first, continuous-prose writing desk built with React, TypeScript, and Vite. Your document is one editable manuscript. AI continuations are tracked separately for retry and branching.
+vTavern brings the [vChat writing desk](https://github.com/ChefVisper/vchat-writing/tree/65b5c7e697afc2254671354f39c8858fea7547fd) and a turn-based roleplaying map into one local browser app. The editor, game and menu load separately. The game uses an event-driven canvas and only draws visible cells.
 
-Existing projects open directly in the writing editor. Saved Vgame data is retained in full project JSON exports.
+## Android · Termux
 
-## Run locally
-
-Requires Node.js 22.12+ (tested with Node 24).
+Stop an old vChat server with Ctrl+C first. Keep your previous folder.
 
 ```sh
-npm install
+pkg update
+pkg install git nodejs-lts
+cd ~
+git clone --depth 1 https://github.com/ChefVisper/vtavern.git
+cd ~/vtavern
+node server.mjs
+```
+
+On the same device open [http://127.0.0.1:5173](http://127.0.0.1:5173). Leave Termux running. The built app in `web/` needs only Node.js. No npm install, development server or phone-side compilation is needed. On a computer with Node.js, run the same clone and server commands in your preferred directory.
+
+For later launches use `cd ~/vtavern && node server.mjs`. To update, stop the server with Ctrl+C and run the following.
+
+```sh
+cd ~/vtavern
+git pull --ff-only origin main
+node server.mjs
+```
+
+### Existing vChat stories
+
+Use the same browser profile, host **and port** that you used with vChat. If you used `http://localhost:5173`, keep using that exact address. The writing desk reuses the vChat IndexedDB database, global settings and browser-local credentials on that origin. A different browser or port has separate data. Export important work first with **Save / Load → Full project**. To move a story, use **Writing desk → Save / Load → Import story**. An export covers a single branch. It excludes API keys and game saves.
+
+Game saves and templates live in a separate local IndexedDB database. Clearing site data removes local work. There is no account or device sync. The bundled Node server listens on the loopback interface and serves static files only. **Exit** opens a screen where you can close the tab. Stop the server separately with Ctrl+C.
+
+## First game
+
+- **Start → Start game** opens Greenway Inn with Arden and Rowan. Each new game copies its world and character. **Continue** reopens an existing save. Completed turns autosave, including both actions. The chat initially reads the last 40 turns and loads earlier pages on demand.
+- Tap a neighboring tile to move or interact, including diagonals. Drag to pan. Use the crosshair to recenter. Keyboard controls include WASD, arrow keys, Space to wait and B for building. Adjust shortcuts and zoom in Settings.
+- Tap a closed door to open it and tap again to walk through. Use the close button next to a free open door. Wave works within six tiles. Adjacent characters can shake hands.
+- **Create** opens world and character editors. The default canvas is 32 × 32. Set each dimension between 4 and 256. The System tab moves spawn points or restores a walkable tile. Use Floor → Void to remove ground. Tap to place, right-click or select Erase to remove. Save the template with **Save world**. During a game, **Build → Done** saves to that game only.
+- Choose a sprite or upload a small image. Companion cards can be imported from Tavern character JSON. The in-game character button edits that save's character and companion.
+- **Writing desk → map icon** takes up to the last 3,600 characters of a manuscript and 2,000 characters of enabled memory into a new scene. The feather in a game copies the scene and complete transcript to a new editable manuscript. The original stays independent.
+
+### AI and offline mode
+
+The default companion uses simple local movements and gestures. To enable provider replies, open **Settings → AI**, choose a provider, key and model, and enable **AI companion**. Each game action, including walking, can then cost one request. The writing desk shares the connection and sampling settings. A local model such as KoboldCpp runs separately.
+
+In addition to the five vChat adapters, there are chat-completion presets for OpenAI, Gemini, Groq, Mistral, DeepSeek and Together AI, plus a custom endpoint. Claude models can be selected through OpenRouter. Endpoints must accept browser requests and support the selected model and parameters. Live provider access depends on the user's account and CORS. Automated tests use simulated responses.
+
+Game requests send the current scene as space allows, character profiles, positions, legal moves, action and up to 12 recent turns. The model returns a reply and destination as JSON. An illegal destination leaves the companion in place. A failed, cancelled or malformed response leaves the previous turn intact. Switch to offline play under Settings to continue without a model.
+
+## Development
+
+Use Node.js 22.12+ for development. The release server and Vite both use port 5173. Run one at a time.
+
+```sh
+npm ci
 npm run dev
 ```
 
-Open http://127.0.0.1:5173. Keep using the same origin and browser profile to access your IndexedDB library. No account, backend database, analytics, or cloud sync is used. The interface uses system fonts. Start the local server to use the app; this version is not an installable offline PWA.
-
 ```sh
-npm run build
 npm test
 npx playwright install chromium
-# With npm run dev running in another terminal:
 npx playwright test
+npm run release
 ```
+
+`npm run build` writes a disposable build to `dist/`. Run `npm run release` and commit the refreshed `web/` assets whenever source code changes so Termux clients can update with Git alone. The browser tests run against Vite and can use an existing Chromium executable through `CHROMIUM_PATH`. Third-party notices are in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
+
+## Writing desk reference
 
 ## Connect a model
 
@@ -150,31 +195,15 @@ Clean implementation informed by official documentation; no upstream source or U
 
 ## Compact interface and OpenRouter
 
-The editor defaults to dark blue/charcoal with system fonts. The document starts directly below the toolbar; its name is a small field in the top bar. Notes and other panels start closed. Settings has one Max Context limit and separate Writing Output and Note Output budgets. Each request's effective input budget is Max Context minus that request's output budget. These settings apply across stories and are included in project exports.
+The editor defaults to dark green with system fonts. The document starts directly below the toolbar; its name is a small field in the top bar. Notes and other panels start closed. Settings has one Max Context limit and separate Writing Output and Note Output budgets. Each request's effective input budget is Max Context minus that request's output budget. These settings apply across stories and are included in project exports.
 
 Open AI, select OpenRouter, enter your API key and a provider/model-id, then test the connection. The default base URL is https://openrouter.ai/api/v1. Connection testing validates the key and retrieves the selected model's context window without generating text. Keys persist in this browser's local storage.
 
-If OpenRouter rejects a request with HTTP 403, Margin shows the provider's returned reason. OpenRouter can use 403 for model access, account limits, privacy settings, and guardrails. A provider restriction must be changed in OpenRouter; Margin cannot override it. API keys are redacted from displayed error text.
+If OpenRouter rejects a request with HTTP 403, vTavern shows the provider's returned reason. OpenRouter can use 403 for model access, account limits, privacy settings, and guardrails. A provider restriction must be changed in OpenRouter; vTavern cannot override it. API keys are redacted from displayed error text.
 
 The fourth provider adapter uses chat completions for streaming prose and non-streaming note updates. Reasoning fields are excluded from the manuscript. Live OpenRouter access has not been tested with a real key; automated tests use controlled API responses.
 
 Reference: [OpenRouter chat completion API](https://openrouter.ai/docs/api/api-reference/chat/create-a-chat-completion).
-
-## Android with Termux
-
-Clone into Termux's home directory (not shared `/sdcard` storage):
-
-```sh
-pkg update
-pkg install git nodejs-lts
-cd ~
-git clone https://github.com/ChefVisper/vchat-writing.git
-cd vchat-writing
-npm ci
-npm run dev
-```
-
-Open `http://127.0.0.1:5173/` in a browser on the same phone. Vite listens on all interfaces, so another device on the same network can use the phone's LAN address and port 5173. Keep the phone and Termux running while you write. Your library is stored in that browser's IndexedDB; export a project JSON to move stories between devices. API keys survive a reload on the same browser and origin; they are not synced across devices.
 
 OpenRouter and AI Horde work through the phone's internet connection. If KoboldCpp runs on a different device, replace `localhost` in Connection with that device's LAN address, ensure its server listens on the network, and enable browser access/CORS. On a phone, `localhost:5001` refers to the phone itself.
 
@@ -204,7 +233,7 @@ Retry reuses the latest passage's direction unless you enter a new one. Directio
 - In Connection, switch between Writing connection and Notes connection. Notes can share the same API and model, use the same API/key with a different model, or use a separate provider, endpoint, model and key.
 - Settings provides Writing Output, Note Output, Thinking Output, Note Thinking Output and Max Context. Writing and note reasoning have independent on/off and effort controls for OpenRouter and NanoGPT. Support varies by model; some require thinking. Each request reserves both its visible and thinking budgets in Max Context.
 - Both writing and note prompts can be edited in Prompt. Custom prompts survive updates. Old unmodified default writing prompts are upgraded automatically.
-- Click inside the latest unchanged AI passage to tint its text a subtle blue. Click elsewhere or edit the text to clear the tint. The caret remains usable.
+- Click inside the latest unchanged AI passage to tint its text a subtle green. Click elsewhere or edit the text to clear the tint. The caret remains usable.
 - Status remains visible in portrait mobile mode.
 
 The CodeMirror editor renders the visible portion of the manuscript. Streaming UI updates are batched, database writes are coalesced, and prompt previews are computed only while open. This avoids rendering the whole document or saving a full project per token.
@@ -222,17 +251,6 @@ OpenRouter settings include **Top K**, **Min P** and **Repetition penalty**, usi
 Enter and Shift+Enter insert line breaks, including Android soft-keyboard Enter events. AI paragraph breaks are preserved in the manuscript. The default writing prompt asks the model to finish an author's incomplete sentence, use paragraph breaks, and end its own passage on a complete sentence. Existing unmodified defaults are upgraded; custom prompts remain unchanged. A provider's hard output limit can still cut a sentence short, so increase Writing Output if this persists.
 
 Note parsing accepts complete JSON wrapped in Markdown or explanatory text and ignores explicit thinking blocks. It still rejects unknown/locked note IDs, duplicate operations and incomplete content. OpenRouter JSON mode is used when the fetched model catalog advertises support. This improves compatibility but cannot guarantee a model's factual accuracy. Real provider behavior should still be reviewed.
-
-To update an existing Termux installation, stop the server with Ctrl+C, then:
-
-```sh
-cd ~/vchat-writing
-git pull --ff-only origin main
-npm ci
-npm run dev
-```
-
-Keep using the same browser and origin (for example, http://127.0.0.1:5173) to retain access to local stories and saved keys.
 
 API references: [OpenRouter reasoning controls](https://openrouter.ai/docs/guides/best-practices/reasoning-tokens), [OpenRouter structured outputs](https://openrouter.ai/docs/guides/features/structured-outputs).
 

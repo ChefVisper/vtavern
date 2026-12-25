@@ -197,7 +197,7 @@ export const ManuscriptEditor = forwardRef<ManuscriptHandle, Props>(
               ".cm-content": {
                 padding: "0",
                 minHeight: "100%",
-                caretColor: "#aaccff",
+                caretColor: "#93e9b5",
               },
               ".cm-line": { padding: "0" },
               ".cm-placeholder": { color: "var(--muted)" },

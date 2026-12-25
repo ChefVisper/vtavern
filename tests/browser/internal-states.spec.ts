@@ -171,7 +171,7 @@ async function seed(page: Page, enabled = false) {
       }),
     );
   }, endpoint);
-  await page.goto("/");
+  await page.goto("/#write");
   await page.getByRole("textbox", { name: "Story manuscript" }).waitFor();
   await page.evaluate(
     async ({ enabled, endpoint }) => {
@@ -734,7 +734,7 @@ test("states follow passage undo, redo, retry, manual edits, snapshots, branches
   const fresh = await context.browser()!.newContext();
   try {
     const other = await fresh.newPage();
-    await other.goto("http://127.0.0.1:5173/");
+    await other.goto("http://127.0.0.1:5173/#write");
     await other.getByRole("textbox", { name: "Story manuscript" }).waitFor();
     await other.evaluate(async (raw) => {
       const storePath = "/src/store.ts",

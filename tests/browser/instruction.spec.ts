@@ -19,7 +19,7 @@ test("one-shot direction, retry, pin, notes isolation and failure recovery", asy
     notePrompt = body.prompt;
     return route.fulfill({ json: { results: [{ text: '{"updates":[]}' }] } });
   });
-  await page.goto("/");
+  await page.goto("/#write");
   await page
     .getByRole("textbox", { name: "Story manuscript" })
     .fill("Beginning.");

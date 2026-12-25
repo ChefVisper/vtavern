@@ -38,7 +38,7 @@ test("text-only creation stop cancels native generation and keeps the previous p
     });
   });
   try {
-    await page.goto("/");
+    await page.goto("/#write");
     await page.getByRole("button", { name: "Create", exact: true }).click();
     await page
       .getByLabel("Character / scenario brief")
@@ -108,7 +108,7 @@ test("image and brief create editable memory/opening with separate settings and 
       },
     });
   });
-  await page.goto("/");
+  await page.goto("/#write");
   const original = await editorValue(page);
   await page.getByRole("button", { name: "Create", exact: true }).click();
   await page

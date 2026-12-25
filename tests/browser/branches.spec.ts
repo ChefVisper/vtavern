@@ -5,7 +5,7 @@ test("mobile branch picker remembers each manuscript and removes only the chosen
   page,
 }) => {
   await page.setViewportSize({ width: 360, height: 760 });
-  await page.goto("/");
+  await page.goto("/#write");
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
   const title = page.getByLabel("Story title");
@@ -66,7 +66,7 @@ test("connections, fetched models and token budgets are shared across stories an
   await page.route("https://openrouter.ai/api/v1/**", (route) =>
     route.fulfill({ json: { data: [{ id: "test/a" }, { id: "test/b" }] } }),
   );
-  await page.goto("/");
+  await page.goto("/#write");
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
   const label = (name: string) => page.getByLabel(name, { exact: true });
@@ -100,7 +100,7 @@ test("connections, fetched models and token budgets are shared across stories an
 test("an old nested branch survives migration, deletion of its parent and reload", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/#write");
   await page.locator(".cm-editor").waitFor();
   await page.evaluate(async () => {
     const modulePath = "/src/storage/stories.ts";
@@ -170,7 +170,7 @@ test("an old nested branch survives migration, deletion of its parent and reload
 test("the bottom toolbar stays on one line with a long manuscript on mobile", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/#write");
   await setEditorText(page, "word ".repeat(15315));
   const dock = page.locator(".compose-dock");
   await expect(dock.locator(".document-status")).toContainText(/15.315/);

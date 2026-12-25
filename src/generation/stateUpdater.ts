@@ -163,7 +163,7 @@ export function buildNotePrompt(story: Story, prose: string) {
     story.settings.context -
     story.settings.noteMaxTokens -
     story.settings.noteThinkingMaxTokens -
-    (["openrouter", "nanogpt"].includes(noteConnection(story).kind)
+    (["openrouter", "nanogpt", "chat"].includes(noteConnection(story).kind)
       ? estimate(taskInstructions.notes) + 12
       : 0);
   if (estimate(updaterPrompt(story, "")) >= budget)

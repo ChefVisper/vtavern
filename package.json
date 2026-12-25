@@ -1,10 +1,12 @@
 {
-  "name": "margin-writing",
+  "name": "vtavern",
   "version": "1.0.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite --host 0.0.0.0",
+    "dev": "vite --host 127.0.0.1 --strictPort",
+    "start": "node server.mjs",
+    "release": "tsc -b && vite build --outDir web",
     "build": "tsc -b && vite build",
     "test": "vitest run"
   },

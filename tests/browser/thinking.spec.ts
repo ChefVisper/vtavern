@@ -28,7 +28,7 @@ test("NanoGPT thinking stays private, selective context persists and mobile cont
         `data: ${JSON.stringify({ choices: [{ delta: { content: "nk>Inline thought.</think> " + prose } }] })}\n\ndata: [DONE]\n\n`,
     });
   });
-  await page.goto("/");
+  await page.goto("/#write");
   await page
     .getByRole("textbox", { name: "Story manuscript" })
     .fill("Beginning.");
@@ -122,7 +122,7 @@ test("NanoGPT thinking stays private, selective context persists and mobile cont
 test("sampling sliders are present for all five providers", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/#write");
   for (const provider of [
     "kobold",
     "openai",

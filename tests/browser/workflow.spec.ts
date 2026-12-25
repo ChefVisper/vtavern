@@ -60,7 +60,7 @@ test("complete continuous-writing workflow with a controlled KoboldCpp provider"
       return route.fulfill({ json: { success: true } });
     return route.fulfill({ json: { value: 100 } });
   });
-  await page.goto("/");
+  await page.goto("/#write");
   const editor = page.getByRole("textbox", { name: "Story manuscript" });
   await expect(editor).toBeVisible();
   await editor.fill("Mira waited by the window.");
@@ -129,7 +129,7 @@ test("complete continuous-writing workflow with a controlled KoboldCpp provider"
 });
 test("desktop and mobile surfaces remain usable", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto("/");
+  await page.goto("/#write");
   await expect(
     page.getByRole("textbox", { name: "Story manuscript" }),
   ).toBeVisible();
@@ -181,7 +181,7 @@ test("stopping a pending generation aborts the native backend", async ({
         )
         .catch(() => {});
   });
-  await page.goto("/");
+  await page.goto("/#write");
   const editor = page.getByRole("textbox", { name: "Story manuscript" });
   await expect(editor).toBeVisible();
   const before = await editorValue(page);
@@ -196,7 +196,7 @@ test("stopping a pending generation aborts the native backend", async ({
 test("library, snapshots, branches, presets, search and exports", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/#write");
   const editor = page.getByRole("textbox", { name: "Story manuscript" });
   await expect(editor).toBeVisible();
   await page
@@ -270,7 +270,7 @@ test("settings limits and OpenRouter output persist", async ({ page }) => {
       body: 'data: {"choices":[{"delta":{"content":" More prose."}}]}\n\ndata: [DONE]\n\n',
     });
   });
-  await page.goto("/");
+  await page.goto("/#write");
   const editor = page.getByRole("textbox", { name: "Story manuscript" });
   await expect(editor).toBeVisible();
   await expect(page.locator(".side-panel")).toHaveCount(0);
@@ -341,7 +341,7 @@ test("reasoning-only OpenRouter output explains why no prose appeared", async ({
       });
     return route.fulfill({ json: { data: [] } });
   });
-  await page.goto("/");
+  await page.goto("/#write");
   const editor = page.getByRole("textbox", { name: "Story manuscript" });
   await expect(editor).toBeVisible();
   const before = await editorValue(page);
@@ -368,7 +368,7 @@ test("long manuscript scrolls, follows new prose, and uses editable prompt", asy
     }
     return route.fulfill({ json: { result: "Test model" } });
   });
-  await page.goto("/");
+  await page.goto("/#write");
   const editor = page.getByRole("textbox", { name: "Story manuscript" });
   await editor.fill("A paragraph of manuscript text.\n\n".repeat(100));
   await expect

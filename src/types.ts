@@ -56,6 +56,9 @@ export interface Lorebook {
 }
 export interface Settings {
   temperature: number;
+  frequency_penalty?: number;
+  presence_penalty?: number;
+  top_a?: number;
   top_p: number;
   top_k: number;
   min_p: number;
@@ -84,7 +87,7 @@ export interface Settings {
   includeThinking: boolean;
 }
 export interface Connection {
-  kind: "kobold" | "openai" | "horde" | "openrouter" | "nanogpt";
+  kind: "kobold" | "openai" | "horde" | "openrouter" | "nanogpt" | "chat";
   url: string;
   model: string;
 }

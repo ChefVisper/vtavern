@@ -51,7 +51,7 @@ test("independent models, output budgets, thinking and local credentials", async
       },
     });
   });
-  await page.goto("/");
+  await page.goto("/#write");
   const editor = page.getByRole("textbox", { name: "Story manuscript" });
   await editor.fill("The room was quiet.");
   await page.getByRole("button", { name: "AI", exact: true }).click();
@@ -164,7 +164,7 @@ test("stopping a live stream keeps partial prose and submits it to notes", async
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
     const port = (server.address() as { port: number }).port;
-    await page.goto("/");
+    await page.goto("/#write");
     await page.getByRole("button", { name: "AI", exact: true }).click();
     await page.getByLabel("Server URL").fill(`http://127.0.0.1:${port}`);
     await page.getByRole("button", { name: "Settings", exact: true }).click();
@@ -228,7 +228,7 @@ test("Stop writing advances to notes; Stop notes ends the run on portrait mobile
       .fulfill({ json: { results: [{ text: '{"updates":[]}' }] } })
       .catch(() => {});
   });
-  await page.goto("/");
+  await page.goto("/#write");
   const editor = page.getByRole("textbox", { name: "Story manuscript" });
   await expect(editor).toBeVisible();
   const before = await editorValue(page);
@@ -260,7 +260,7 @@ test("a large manuscript remains editable and the latest AI block can be selecte
       body: 'data: {"token":" A new passage."}\n\n',
     }),
   );
-  await page.goto("/");
+  await page.goto("/#write");
   const editor = page.getByRole("textbox", { name: "Story manuscript" });
   const text = "A long manuscript paragraph.\n\n".repeat(10000);
   await setEditorText(page, text);

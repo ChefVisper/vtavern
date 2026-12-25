@@ -1,0 +1,162 @@
+.title-screen,
+.tavern {
+  --mint: #8befb2;
+  --dim: #a2bdac;
+  --edge: #375649;
+  --forest: #11251e;
+  color: #eff8eb;
+  font:
+    500 15px "DM Sans",
+    Arial,
+    sans-serif;
+  color-scheme: dark;
+  height: 100dvh;
+  overflow: auto;
+  background: #091b15;
+}
+.title-screen {
+  position: relative;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  background:
+    radial-gradient(ellipse 33% 65% at 50% 48%, #00170dd6, transparent),
+    linear-gradient(0deg, #020e0999, transparent 38%),
+    url(/valley.webp) center center / cover #0a221b;
+}
+.title-content {
+  padding: 30px 0 48px;
+  width: min(90vw, 540px);
+}
+.title-screen h1 {
+  margin: 0;
+  font:
+    700 clamp(61px, min(12vw, 13vh), 114px)/1.1 Lora,
+    Georgia,
+    serif;
+  letter-spacing: -0.065em;
+  color: #fff6de;
+  text-shadow:
+    0 4px #203925,
+    0 6px 22px #03160d;
+}
+.title-screen h1 span {
+  color: var(--mint);
+  display: inline-block;
+  transform: skew(-14deg) translateY(2px);
+  margin-right: 0.05em;
+  font-size: 1.2em;
+}
+.flourish {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 11px;
+  margin: 14px auto clamp(22px, 4.5vh, 46px);
+  color: #f8d596;
+}
+.flourish i {
+  width: 22%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, currentColor);
+}
+.flourish i:last-child {
+  transform: scaleX(-1);
+}
+.title-screen nav {
+  display: grid;
+  gap: clamp(7px, 1.3vh, 13px);
+  margin: auto;
+  width: min(270px, 72vw);
+}
+.title-screen button {
+  min-height: clamp(43px, 6.4vh, 56px);
+  background: #0c251eeb;
+  color: #f3f8ef;
+  border: 1px solid #67957b99;
+  border-radius: 8px;
+  font-size: 17px;
+  box-shadow: 0 3px 8px #02150f60;
+  transition:
+    background-color 0.14s,
+    border-color 0.14s;
+}
+.title-screen nav button {
+  position: relative;
+}
+.title-screen button svg {
+  height: 19px;
+  width: 19px;
+  color: #93d8ae;
+}
+.title-screen nav svg {
+  position: absolute;
+  left: 20px;
+}
+.title-screen button:hover,
+.title-screen button:focus-visible {
+  background: #214f38;
+  border-color: var(--mint);
+}
+.title-screen nav button:first-child {
+  background: #88e7a8;
+  color: #0a2c1f;
+  border-color: #aff7bf;
+  font-weight: bold;
+}
+.title-screen nav button:first-child:hover {
+  background: #adf8c5;
+}
+.title-screen nav button:first-child svg {
+  color: inherit;
+  fill: currentColor;
+}
+.title-screen small {
+  position: absolute;
+  bottom: 16px;
+  right: 20px;
+  color: #c5dfcb;
+  letter-spacing: 1.8px;
+  font-size: 11px;
+}
+.exit-card {
+  background: #0b2119ed;
+  border: 1px solid var(--edge);
+  padding: 36px;
+  border-radius: 12px;
+}
+.exit-card button {
+  padding: 8px 20px;
+}
+@media (max-width: 650px) {
+  .title-screen {
+    background-position:
+      center,
+      center,
+      76% center;
+  }
+  .title-screen h1 {
+    font-size: 17vw;
+  }
+  .title-screen nav {
+    width: min(260px, 70vw);
+  }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  .title-content {
+    padding: 14px 0;
+  }
+  .title-screen h1 {
+    font-size: 52px;
+  }
+  .flourish {
+    margin: 6px 0 12px;
+  }
+  .title-screen nav {
+    grid-template-columns: 1fr 1fr;
+    width: min(480px, 90vw);
+  }
+  .title-screen nav svg {
+    left: 12px;
+  }
+}

@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useState, useRef, useMemo } from "react";
 import {
+  House,
+  Map,
   BookOpen,
   Brain,
   ListChecks,
@@ -116,7 +118,13 @@ function countWords(text: string) {
   return count;
 }
 
-export default function App() {
+export default function App({
+  home,
+  explore,
+}: {
+  home: () => void;
+  explore: (story: Story) => void;
+}) {
   const store = useStore();
   const { patch } = store;
   const story = store.stories.find((x) => x.id === store.current);
@@ -205,6 +213,8 @@ export default function App() {
       })
       .catch(() => {});
     return () => {
+      controller.current?.abort();
+      flush();
       window.removeEventListener("pagehide", flush);
       document.removeEventListener("visibilitychange", flush);
     };
@@ -864,6 +874,14 @@ export default function App() {
       <header className="topbar">
         <nav className="main-nav" aria-label="Main navigation">
           <button
+            aria-label="vTavern menu"
+            title="vTavern menu"
+            disabled={busy || createBusy}
+            onClick={home}
+          >
+            <House size={16} />
+          </button>
+          <button
             disabled={createBusy}
             onClick={() => {
               setCreating(false);
@@ -924,6 +942,17 @@ export default function App() {
           />
         )}
         <div className="top-actions">
+          {!library && !creating && (
+            <button
+              className="icon"
+              title="Play this scene"
+              aria-label="Play this scene"
+              disabled={busy}
+              onClick={() => explore(story)}
+            >
+              <Map size={17} />
+            </button>
+          )}
           <button
             aria-label="Main settings"
             title="Main settings"
