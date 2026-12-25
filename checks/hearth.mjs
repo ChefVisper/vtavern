@@ -4,21 +4,21 @@ import {newWorld, tile, dirs, distance, paint, local, perceives, record, relatio
 import {advance, addEffect, cycle, range, pathTo, travel, perform} from '../game/engine.js';
 import {choose, endpoint, fill, perception} from '../game/ai.js';
 
-test('only orthogonal steps, around a wall, with no overlap',()=>{
+test('a wall blocks both diagonal shortcuts, an occupied destination allows swapping',()=>{
   const s=newWorld(),p=s.people.p;
   paint(s,32,33,'wall');
   const path=pathTo(s,p,{x:32,y:32});
   assert.equal(path.length,4);
   let prev=p;
   for(const q of path){assert.equal(distance(q,prev),1);assert.notEqual(tile(s,q.x,q.y).obj,'wall');prev=q}
-  assert.equal(pathTo(s,p,s.people.alice),null);
+  assert.deepEqual(pathTo(s,p,s.people.alice).at(-1),{x:s.people.alice.x,y:s.people.alice.y});
   assert.equal(paint(s,p.x,p.y,'barrel'),false);
 });
 test('remote hug moves first and changes both directed bonds exactly once',async()=>{
   const s=newWorld(),{p,alice}=s.people;
   addEffect(s,alice,'leg',2);
   await advance(s,{say:'Alice, gel de sana sarılayım'});
-  assert.equal(distance(p,alice),6);assert.equal(alice.plan.action,'hug');
+  assert.equal(distance(p,alice),5);assert.equal(alice.plan.action,'hug');
   assert.equal(relation(p,alice.id)[0],20);
   await advance(s,{});await advance(s,{});
   assert.equal(distance(p,alice),1);assert.equal(relation(p,alice.id)[0],23);
@@ -240,4 +240,217 @@ test('native, text, chat and queued provider response formats',async t=>{
     const answer=await request({provider,url,model:'mock'},'Rules',{},new AbortController().signal);
     assert.equal(answer.action,'wait');
   }
+});
+import {act,control,removeActor,remaining} from '../game/engine.js';
+import {zoneAt,putTag,removeTag,enclosure,zones,invitation} from '../game/rooms.js';
+import {chance} from '../game/hearing.js';
+import {Timeline} from '../game/history.js';
+import {playerOf,key} from '../game/world.js';
+
+test('a bathroom invitation survives separation, saved games and a verbal-only agreement',async()=>{
+  let s=newWorld('home');
+  Object.assign(s.people.p,{x:45,y:36});
+  Object.assign(s.people.alice,{x:45,y:37});
+  act(s,{text:'"Hadi mutfağa gidelim"',target:'alice'});
+  act(s,{action:'walk',x:42,y:32});
+  assert.equal(perceives(s,s.people.alice,s.people.p),false);
+  assert.equal(s.turn,1);
+  s=upgrade(JSON.parse(JSON.stringify(s)));
+  const {alice}=s.people;
+  await advance(s,{},async(state,a,asked)=>{
+    assert.equal(asked,true);
+    assert.equal(a.id,'alice');
+    const view=perception(state,a,true,false);
+    assert.equal(view.possibleDestination,'Kitchen');
+    assert.ok(!view.nearby.some(b=>b.id==='p'));
+    assert.ok(view.voices.includes('p'));
+    return {action:'wait',say:'Tamam.',target:'p'};
+  });
+  assert.equal(alice.plan.room,'Kitchen');
+  assert.equal(alice.goal,'Go to Kitchen');
+  for(let i=0;i<6&&alice.plan;i++)await advance(s);
+  const destination=zoneAt(s,alice);
+  assert.equal(destination.name,'Kitchen');
+  assert.ok(Math.hypot(destination.cx-alice.x,destination.cy-alice.y)<2);
+  assert.equal(alice.plan,null);
+  assert.equal(alice.memory.filter(e=>e.text==='Tamam.').length,1);
+  assert.ok(alice.facts.some(f=>f.text.includes('completed')));
+  for(let i=0;i<4;i++)await advance(s);
+  assert.equal(alice.plan.room,'Balcony');
+});
+test('an explicit refusal does not commit a character to a room',async()=>{
+  const s=newWorld('home');
+  await advance(s,{say:'Let’s go to the kitchen',target:'alice'},async()=>({action:'wait',accept:false,say:'Okay, but later.'}));
+  assert.ok(!s.people.alice.plan);
+});
+test('custom room enclosure follows wall edits and lends its description to dialogue',async()=>{
+  const s=newWorld('home');
+  for(let x=3;x<=11;x++)for(let y=3;y<=11;y++)
+    paint(s,x,y,x===3||x===11||y===3||y===11?'wall':'erase');
+  assert.throws(()=>enclosure(s,5,5),/door/);
+  paint(s,7,11,'door');paint(s,7,7,'table');
+  putTag(s,5,6,'Dinlenme Odası','Reading, cushions and hot cocoa. Minderlerde kitap okuyabiliriz.');
+  assert.equal(enclosure(s,5,5).tiles.size,49);
+  assert.equal(invitation(s,'Hadi dinlenme odasına gidelim').name,'Dinlenme Odası');
+  assert.equal(invitation(s,'Hadi minderlerde uzanalım').name,'Dinlenme Odası');
+  assert.equal(invitation(s,'Let’s go get some cocoa').name,'Dinlenme Odası');
+  assert.equal(invitation(s,'Do not go to the kitchen'),undefined);
+  assert.ok(perception(s,s.people.alice,false,false).roomGuide.some(r=>r.description.includes('cocoa')));
+  paint(s,7,11,'open');assert.equal(zoneAt(s,{x:5,y:5}).name,'Dinlenme Odası');
+  paint(s,6,11,'erase');assert.equal(zoneAt(s,{x:5,y:5}),undefined);
+  paint(s,6,11,'wall');
+  Object.assign(s.people.p,{x:7,y:12});Object.assign(s.people.alice,{x:8,y:12});
+  paint(s,7,11,'door');
+  await advance(s,{target:'alice',say:'Hadi minderlerde oturalım.'});
+  assert.equal(zoneAt(s,s.people.alice).name,'Dinlenme Odası');
+  assert.equal(distance(s.people.alice,{x:7,y:7}),1);
+  putTag(s,6,6,'Retreat','A place to rest.');
+  assert.equal(s.tags.length,1);
+  removeTag(s,s.tags[0]);assert.equal(zones(s).length,rooms.length);
+});
+test('speech crosses an open bathroom door, a shut door attenuates it, rolls match memory and log',()=>{
+  const s=newWorld('home'),{alice,p}=s.people;
+  Object.assign(alice,{x:45,y:37});Object.assign(p,{x:45,y:33});
+  assert.equal(chance(s,alice,p),0);
+  s.options.hearing='flow';
+  const muted=chance(s,alice,p);
+  assert.ok(muted>0&&muted<0.4);
+  assert.equal(chance(s,p,alice),muted);
+  assert.equal(chance(s,alice,{x:4,y:4,node:0}),0);
+  assert.equal(chance(s,alice,{x:42,y:37,node:0})>0,true);
+  for(const [roll,heard] of [[0,true],[0.999,false]]){
+    const text='Roll '+roll;
+    const audience=record(s,alice,text,'say','p',()=>roll);
+    assert.equal(audience.has('p'),heard);
+    assert.equal(s.log.some(e=>e.text===text),heard);
+    assert.equal(p.memory.some(e=>e.text===text),heard);
+  }
+  assert.ok(act(s,{action:'use',x:45,y:34,object:'door',verb:'open'}));
+  assert.equal(chance(s,alice,p),1);
+  assert.equal(remaining(p),6);
+  assert.ok(act(s,{action:'use',x:45,y:34,object:'open',verb:'close'}));
+  assert.equal(chance(s,alice,p),muted);
+  assert.equal(remaining(p),6);
+  s.options.hearing='classic';
+  act(s,{say:'Kitchen?',target:'alice'});
+  assert.equal(s.pending.alice,undefined);
+});
+test('Everything transmits speech across regions while visual actions stay local',()=>{
+  const s=newWorld(),{p,mira}=s.people;
+  s.options.hearing='all';
+  record(s,p,'Distant song','say');record(s,p,'Silent gesture','act');
+  assert.ok(mira.memory.some(e=>e.text==='Distant song'));
+  assert.ok(!mira.memory.some(e=>e.text==='Silent gesture'));
+});
+test('diagonals cost one, speech and nearby actions are free even at zero AP',async()=>{
+  const s=newWorld(),p=playerOf(s);
+  act(s,{action:'walk',x:33,y:33});assert.equal(remaining(p),5);
+  act(s,{action:'walk',x:33,y:37});assert.equal(remaining(p),1);
+  act(s,{text:'"Hello"'});assert.equal(remaining(p),1);
+  act(s,{action:'walk',x:32,y:38});assert.equal(remaining(p),0);
+  act(s,{action:'use',x:32,y:39,object:'door',verb:'open'});
+  assert.equal(tile(s,32,39).obj,'open');
+  act(s,{text:'"Still here."'});assert.equal(s.log.at(-1).text,'Still here.');
+  assert.equal(s.turn,1);assert.equal(remaining(p),0);
+  await advance(s);assert.equal(s.turn,2);assert.equal(remaining(p),6);
+});
+test('one-tile corridor swaps work in both directions without overlap',()=>{
+  const s=newWorld(),{p,alice,katie}=s.people;
+  Object.assign(alice,{x:32,y:33});Object.assign(katie,{x:32,y:32});
+  for(let y=31;y<=35;y++)for(const x of [31,33])paint(s,x,y,'wall');
+  paint(s,32,35,'wall');
+  assert.ok(act(s,{action:'walk',x:32,y:31}));
+  assert.deepEqual([p.y,alice.y,katie.y],[31,34,33]);
+  assert.equal(remaining(p),3);
+  assert.ok(perform(s,alice,{action:'walk',x:32,y:33}));
+  assert.deepEqual([alice.y,katie.y],[33,34]);
+  assert.equal(new Set(local(s).map(a=>key(a.x,a.y))).size,local(s).length);
+});
+test('control changes preserve AP, allow removing the old protagonist and clean live references',async()=>{
+  const s=newWorld('home');
+  act(s,{action:'walk',x:23,y:39});
+  assert.ok(control(s,'alice'));assert.equal(playerOf(s).id,'alice');
+  assert.equal(removeActor(s,'alice'),false);
+  assert.ok(control(s,'p'));assert.equal(remaining(playerOf(s)),5);
+  assert.ok(control(s,'alice'));act(s,{text:'"My move."'});
+  assert.equal(s.log.at(-1).from,'alice');
+  s.people.katie.plan={action:'approach',target:'p'};
+  assert.ok(removeActor(s,'p'));assert.equal(s.people.katie.plan,null);
+  assert.deepEqual(s.order,['alice','katie']);assert.ok(removeActor(s,'katie'));
+  await advance(s);assert.equal(playerOf(upgrade(JSON.parse(JSON.stringify(s)))).id,'alice');
+});
+test('undo and redo restore AP, positions, goals and speech, retries replay only the NPC round',async()=>{
+  let s=newWorld('home');
+  const h=new Timeline(s);
+  act(s,{action:'walk',x:23,y:39});h.save(s,'action');
+  const input={say:'Go to the kitchen',target:'alice'};
+  act(s,input);h.save(s,'message',input);
+  await advance(s);h.save(s,'round');
+  const first=JSON.stringify(s.people.alice);
+  s.catalog.perks.unique={name:'Unique'};s.options.hearing='all';
+  s=h.jump(s,0);
+  assert.equal(s.catalog.perks.unique.name,'Unique');assert.equal(s.options.hearing,'all');
+  assert.equal(s.people.p.x,22);assert.ok(!s.log.some(e=>e.text===input.say));
+  s=h.jump(s,3);assert.equal(JSON.stringify(s.people.alice),first);
+  s=h.retry(s);
+  assert.equal(remaining(s.people.p),5);assert.equal(s.turn,1);
+  assert.equal(s.pending.alice.speech,input.say);
+  await advance(s);h.save(s,'retry');assert.equal(s.turn,2);
+  assert.equal(h.at,3);assert.equal(s.log.filter(e=>e.text===input.say).length,1);
+  assert.equal(s.log.filter(e=>e.text==='I’ll meet you there.').length,1);
+  s=h.jump(s,1);paint(s,23,38,'plant');h.save(s,'build');
+  assert.equal(h.frames.length,3);assert.ok(!h.canRetry);
+});
+test('0.2 saves acquire a controlled actor and pending queue without losing old progress',async()=>{
+  const s=newWorld('home');
+  delete s.tags;delete s.controlled;delete s.pending;delete s.options.hearing;
+  const upgraded=upgrade(s);
+  assert.equal(upgraded.options.hearing,'classic');
+  await advance(upgraded,{say:'Let us go to the kitchen',target:'alice'});
+  assert.equal(upgraded.people.alice.plan.room,'Kitchen');
+});
+import {hearingMap,hearingColor} from '../game/hearing.js';
+test('combined hearing map matches the strongest listener and invalidates after a door change',()=>{
+  const s=newWorld('home'),{alice,katie}=s.people;
+  s.options.hearing='flow';
+  Object.assign(alice,{x:45,y:37});
+  const before=hearingMap(s,[alice,katie]);
+  const i=key(45,33);
+  assert.equal(before[i],hearingColor(chance(s,alice,{x:45,y:33,node:0})));
+  assert.equal(before[key(katie.x,katie.y)],hearingColor(1));
+  assert.equal(before[key(0,0)],hearingColor(0));
+  assert.equal(hearingMap(s,[alice,katie]),before);
+  paint(s,45,34,'open');
+  const after=hearingMap(s,[alice,katie]);
+  assert.notEqual(before[i],after[i]);assert.equal(after[i],hearingColor(1));
+});
+test('mixed commands speak from the correct position before walking away',async()=>{
+  const s=newWorld('home'),{p,alice}=s.people;
+  Object.assign(alice,{x:45,y:37});Object.assign(p,{x:45,y:36});
+  act(s,{text:'"Hadi mutfağa gidelim." *I walk to the kitchen.*',target:'alice'});
+  assert.equal(perceives(s,alice,p),false);
+  assert.ok(s.pending.alice.speech.includes('mutfağa'));
+  assert.equal(s.turn,1);assert.equal(remaining(p),0);
+  await advance(s);assert.equal(alice.plan.room,'Kitchen');
+});
+test('model interactions require a visible matching object and a current verb',async t=>{
+  const s=newWorld('home'),a=s.people.alice;
+  Object.assign(a,{x:45,y:35});
+  let verb='close';
+  t.mock.method(globalThis,'fetch',async()=>Response.json({choices:[{message:{content:JSON.stringify({action:'use',objectRef:'45,34',verb})}}]}));
+  const run=()=>choose({url:'https://example.invalid'},s,a,false,false,new AbortController().signal);
+  await assert.rejects(run());verb='open';
+  const move=await run();assert.ok(perform(s,a,move));
+  assert.equal(tile(s,45,34).obj,'open');assert.equal(remaining(a),6);
+  await assert.rejects(run());
+});
+test('switching control across regions leaves characters at their original positions',async()=>{
+  const s=newWorld(),{alice,p}=s.people;
+  act(s,{say:'Alice, come here',target:'alice'});
+  const paused=structuredClone(alice),start={x:p.x,y:p.y,node:p.node};
+  assert.ok(control(s,'mira'));assert.equal(s.node,0);
+  await advance(s);assert.deepEqual(alice,paused);assert.ok(s.pending.alice);
+  assert.ok(control(s,'p'));assert.equal(s.node,1);
+  assert.deepEqual({x:p.x,y:p.y,node:p.node},start);
+  await advance(s);assert.equal(distance(p,alice),1);
 });

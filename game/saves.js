@@ -92,5 +92,8 @@ export function upgrade(s){
     s.catalog.clothes={...newWorld().catalog.clothes,...s.catalog.clothes};
     s.world='inn';s.notes='';s.version=2;
   }
+  s.tags??=[];s.pending??={};
+  if(!s.people[s.controlled])s.controlled=s.people.p?'p':s.order[0];
+  s.options.hearing??='classic';s.options.overlay??=false;
   return s;
 }

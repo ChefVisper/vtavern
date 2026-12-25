@@ -232,3 +232,34 @@ hr{border:none;border-top:1px solid var(--line);margin:17px 0}
 #mode{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 #target{max-width:43%}
 #modelList label+label{margin-top:10px}
+/* Keep the history controls reachable beside the scene log on small screens. */
+.jhead{gap:3px;padding-inline:10px}
+.jhead strong{margin-left:4px;white-space:nowrap}
+.jhead button:has(svg){padding:5px;min-width:30px}
+#place{max-width:calc(100% - 134px)}
+#place strong,#place small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+#place small svg{margin-right:3px}
+[data-do=continue]{top:12px;left:50%;transform:translateX(-50%);color:var(--gold);border-color:#796245}
+.scale{margin:18px 0 6px;height:10px;border-radius:4px;background:linear-gradient(90deg,#101f65 0 12%,#ef594e 13%,#efa65d 42%,#d5dc54 65%,#45cc88)}
+.legend{display:flex;justify-content:space-between;color:var(--muted);font-size:13px}
+.build-head button{padding:6px;gap:4px}
+#hearing{padding:4px}
+#hearing label{min-width:0}
+#hearing select{width:100%}
+[data-do^="insert:"],.roomguide button{white-space:normal;overflow-wrap:anywhere;max-width:100%}
+@media(max-width:780px){
+  [data-do=continue]{top:68px;left:8px;transform:none;font-size:12px;min-height:30px;padding:5px 9px}
+  #place{max-width:calc(100% - 104px)}
+  .build-head button{font-size:12px;min-width:29px}
+  .build-head button:has(svg:only-child){padding:5px}
+  .jhead button:has(svg){min-width:32px;min-height:32px}
+}
+@media(max-height:570px) and (orientation:landscape){
+  .build-head{grid-template-columns:auto auto auto auto}
+  [data-do=continue]{top:60px;left:8px;transform:none;font-size:12px;min-height:28px}
+}
+@media(max-width:340px),(max-width:780px) and (orientation:landscape){
+  .jhead>svg{display:none}
+  .jhead{padding-inline:4px;gap:1px;font-size:13px}
+  .jhead button:has(svg){min-width:28px}
+}

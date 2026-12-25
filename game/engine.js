@@ -1,41 +1,17 @@
-import {seats,rooms} from './house.js';
+import {zones,zoneAt,invitation,matchRoom} from './rooms.js';
+import {chance} from './hearing.js';
+import {walkable,pathTo,route,roomPath,swapStep,interactionPath} from './navigation.js';
+import {interact} from './objects.js';
+export {walkable,pathTo,route} from './navigation.js';
+import {seats} from './house.js';
 import {parseLine,remember,shiftBond} from './roleplay.js';
-import {SIZE,nodes,objects,local,tile,paint,inBounds,key,dirs,distance,occupant,record,perceives,relation} from './world.js';
+import {SIZE,nodes,objects,playerOf,local,tile,paint,inBounds,dirs,distance,occupant,record,perceives,relation} from './world.js';
 
 export function range(a){
   const has=id=>a.effects.some(e=>e.id===id);
   return has('sleep')?0:has('leg')?1:Math.max(1,6-2*has('tired')-3*has('wound')-has('drunk'));
 }
-const passable = ['', 'open', 'door',...seats];
-export function walkable(s,x,y,a,n=s.node) {
-  const t=tile(s,x,y,n);
-  return t && passable.includes(t.obj) && !s.order.some(id=>{
-    const b=s.people[id];return b!==a && b.node===n && b.x===x && b.y===y;
-  });
-}
-// Breadth-first search gives the shortest cardinal route on our uniform tile grid.
-export function route(s,a,goal,limit=SIZE*SIZE){
-  const source=key(a.x,a.y), previous=new Int32Array(SIZE*SIZE).fill(-1);
-  const queue=[source], occupied=new Set(local(s).filter(b=>b!==a).map(b=>key(b.x,b.y)));
-  previous[source]=source;
-  for(let i=0;i<queue.length&&i<limit;i++){
-    const k=queue[i],x=k%SIZE,y=Math.floor(k/SIZE);
-    if(goal({x,y})){
-      const path=[];
-      for(let j=k;j!==source;j=previous[j])path.push({x:j%SIZE,y:Math.floor(j/SIZE)});
-      return path.reverse();
-    }
-    // A seat is a valid destination but never a shortcut through furniture.
-    if(k!==source&&seats.includes(tile(s,x,y).obj))continue;
-    for(const [dx,dy] of dirs){
-      const nx=x+dx,ny=y+dy,j=key(nx,ny);
-      if(!inBounds(nx,ny)||previous[j]!==-1||occupied.has(j)||!passable.includes(tile(s,nx,ny).obj))continue;
-      previous[j]=k;queue.push(j);
-    }
-  }
-  return null;
-}
-export const pathTo=(s,a,b)=>route(s,a,q=>q.x===b.x&&q.y===b.y);
+export const remaining=a=>Math.max(0,range(a)-(a.spent||0));
 export function addEffect(s,a,id,left){
   if(!Object.hasOwn(s.catalog.effects,id))return;
   const amount=Math.max(1,Math.min(9999,Math.trunc(Number(left))||s.catalog.effects[id].duration));
@@ -54,7 +30,7 @@ function toggleDoor(s,q){
   if(!t||!['door','open'].includes(t.obj)||occupant(s,q.x,q.y))return false;
   return paint(s,q.x,q.y,t.obj==='door'?'open':'door');
 }
-export function perform(s,a,plan){
+export function perform(s,a,plan,budget=range(a)){
   a.plan=null;
   if(!plan||!range(a))return false;
   const b=local(s).find(p=>p.id===plan.target && p!==a);
@@ -67,24 +43,17 @@ export function perform(s,a,plan){
   }
   let path;
   if(action==='walk'&&inBounds(plan.x,plan.y)) path=pathTo(s,a,plan);
-  if(action==='visit'){
-    if(plan.room && s.world==='home'){
-      const box=rooms.find(([name])=>name===plan.room);
-      if(box){
-        const [,l,t,r,bottom]=box;
-        path=route(s,a,q=>q.x>=l&&q.x<=r&&q.y>=t&&q.y<=bottom&&!tile(s,q.x,q.y).obj);
-      }
-    }else if(inBounds(plan.x,plan.y)&&tile(s,plan.x,plan.y).obj===plan.object){
-      path=route(s,a,q=>distance(q,plan)===1&&!seats.includes(tile(s,q.x,q.y).obj));
-    }
+  if(action==='visit'||action==='use'){
+    path=plan.room?roomPath(s,a,plan.room):interactionPath(s,a,plan);
   }
   if(action==='sit'||action==='eat'){
     path=route(s,a,q=>seats.includes(tile(s,q.x,q.y).obj)
-      &&(plan.x==null||(q.x===plan.x&&q.y===plan.y))
+      &&(!occupant(s,q.x,q.y)||occupant(s,q.x,q.y)===a)
+      &&(plan.x==null||(action==='eat'?distance(q,plan)===1:q.x===plan.x&&q.y===plan.y))
       &&(action!=='eat'||dirs.some(([dx,dy])=>tile(s,q.x+dx,q.y+dy)?.obj==='table')));
   }
   if(action==='exit'){
-    // Continue one step beyond the threshold. An occupied door stays blocked.
+    // Continue one step beyond the threshold.
     const door=route(s,a,q=>['door','open'].includes(tile(s,q.x,q.y).obj)
       &&(s.world!=='home'||q.x===31&&q.y===45));
     if(door){
@@ -102,46 +71,56 @@ export function perform(s,a,plan){
     path=route(s,a,q=>distance(q,b)>=d+4,500)||route(s,a,q=>distance(q,b)>d,500);
   }
   if(plan.destination) path=pathTo(s,a,plan.destination);
-  if(!path){act('cannot find a clear path.');return false}
-  let ap=range(a);
+  if(!path){
+    if(plan.room&&zones(s).some(z=>z.name===plan.room))a.plan={action:'visit',room:plan.room};
+    act('cannot find a clear path.');return false;
+  }
+  if(path.length&&!budget){
+    a.plan=plan;
+    return true;
+  }
+  let ap=budget;
   for(const q of path){
     if(!ap)break;
     if(tile(s,q.x,q.y).obj==='door'){
-      toggleDoor(s,q);act('opens the door.');
-      if(!--ap)break;
+      if(!toggleDoor(s,q))return false;
+      act('opens the door.');
     }
-    Object.assign(a,q,{seated:false});ap--;
+    swapStep(s,a,q);ap--;
   }
+  a.spent=(a.spent||0)+budget-ap;
   if(path.length && distance(a,path.at(-1))>0){
     // Keep the movement goal, never replay speech, mood or an effect on the next turn.
-    a.plan={action,target:plan.target,x:plan.x,y:plan.y,room:plan.room,object:plan.object};
+    a.plan={action,target:plan.target,x:plan.x,y:plan.y,room:plan.room,object:plan.object,verb:plan.verb};
     if(action==='away'||action==='exit') a.plan.destination=path.at(-1);
     act('moves closer to the destination.');return true;
   }
-  if(action==='hug'&&distance(a,b)===1){
-    act('shares a hug with '+(b.id==='p'?'you':b.name)+'.');
+  if(action==='use')return interact(s,a,plan);
+  if(action==='visit'&&plan.room)act('arrives in '+plan.room+'.');
+  if(action==='hug'&&b&&distance(a,b)===1){
+    act('shares a hug with '+(b===playerOf(s)?'you':b.name)+'.');
     a.mood='Happy';bond(a,b);bond(b,a);
   } else if(action==='sit'||action==='eat'){
     a.seated=true;act(action==='sit'?'sits down.':'sits at the table and starts eating.');
   } else if(action==='away')act('takes several steps back.');
   else if(action==='exit')act('steps through the door.');
   else if(action==='approach'&&path.length)act('steps closer.');
-  else if(action==='walk'&&a.id!=='p'&&path.length)act('moves across the room.');
+  else if(action==='walk'&&a!==playerOf(s)&&path.length)act('moves across the room.');
   return true;
 }
 export function travel(s,node,edge=false){
   if(!nodes(s)[node]||node===s.node)return false;
-  const a=s.people.p, [x,y]=edge?[node>s.node?0:SIZE-1,a.y]:nodes(s)[node].spawn;
+  const a=playerOf(s), [x,y]=edge?[node>s.node?0:SIZE-1,a.y]:nodes(s)[node].spawn;
   let dest=null;
   for(let r=0;r<2*SIZE&&!dest;r++){
     for(let dx=-r;dx<=r&&!dest;dx++) for(const dy of [r-Math.abs(dx),Math.abs(dx)-r]){
-      if(walkable(s,x+dx,y+dy,a,node)&&tile(s,x+dx,y+dy,node).obj!=='door'){
+      if(walkable(s,x+dx,y+dy,a,node)&&!s.order.some(id=>s.people[id].node===node&&s.people[id].x===x+dx&&s.people[id].y===y+dy)&&tile(s,x+dx,y+dy,node).obj!=='door'){
         dest={x:x+dx,y:y+dy};break;
       }
     }
   }
   if(!dest)return false;
-  Object.assign(a,dest,{node,plan:null,seated:false});s.node=node;
+  Object.assign(a,dest,{node,plan:null,seated:false,task:null});s.node=node;
   record(s,null,'You arrive at '+nodes(s)[node].name+'.');return true;
 }
 export const fold=str=>str.toLocaleLowerCase('tr').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replaceAll('ı','i');
@@ -156,9 +135,11 @@ export function parseIntent(str){
   if(/yanima|\bgel\b|come (here|closer)|yaklas|sacinda|in your hair|let me (see|look)|show me/.test(t))return 'approach';
   return '';
 }
-function scripted(s,a,addressed,message){
-  const p=s.people.p, t=s.rounds[s.node],is=k=>a.perks.some(v=>v.id===k);
+function scripted(s,a,addressed,message,speaker=playerOf(s)){
+  const p=speaker, t=s.rounds[s.node],is=k=>a.perks.some(v=>v.id===k);
   if(addressed){
+    const room=invitation(s,message);
+    if(room)return {action:'visit',room:room.name,target:p.id,say:s.retry%2?'I’ll meet you there.':'All right, let’s go.'};
     const action=parseIntent(message);
     if(/sacinda|in your hair/.test(fold(message))){
       return {action:'approach',target:p.id,act:'touches a lock of hair.',say:'Where? Can you get it?'};
@@ -166,7 +147,7 @@ function scripted(s,a,addressed,message){
     const replies={away:'All right. I’ll give you some room.',hug:'Come here, then.',exit:'I’ll get the door.',sit:'I could use a rest.',eat:'Let’s find a table.',stand:'I’m up.',approach:'On my way.'};
     const line=action?replies[action]:is('hot')?'Make it quick. I’ve got my hands full.':is('quiet')?'I’m listening.':
       is('flowers')?'Did you smell the lilacs outside?':is('gambler')?'Fancy a game of dice?':is('kind')?'Need a hand?':'Yes?';
-    return {say:line,target:p.id,action:action||(distance(a,p)>4?'approach':'wait')};
+    return {say:s.retry%2?(action?'Okay, give me a moment.':'Tell me a bit more.'):line,target:p.id,action:action||(perceives(s,a,p)&&distance(a,p)>4?'approach':'wait')};
   }
   if(a.plan)return a.plan;
   const scenes=s.world==='home'?{
@@ -186,7 +167,7 @@ function scripted(s,a,addressed,message){
     mira:[[1,'p','Come closer to the fire. It’ll be a cold night.']],leo:[[1,'p','Last sack, then I’m closing up.']]
   };
   const line=scenes[a.id]?.find(row=>row[0]===t);
-  if(line&&s.people[line[1]].node===s.node&&perceives(s,a,s.people[line[1]],9)){
+  if(line&&s.people[line[1]]&&s.people[line[1]].node===s.node&&perceives(s,a,s.people[line[1]],9)){
     return {say:line[2],target:line[1],action:'wait'};
   }
   if(a.id==='john'&&t===2)return {action:'sit'};
@@ -203,14 +184,14 @@ function scripted(s,a,addressed,message){
   return {action:'wait'};
 }
 export function cycle(s){
-  const cast=local(s),i=cast.indexOf(s.people.p);
+  const cast=local(s),i=cast.indexOf(playerOf(s));
   return [...cast.slice(i+1),...cast.slice(0,i)];
 }
 export function address(s,message,id){
   const cast=cycle(s);
   const named=cast.find(a=>a.id===id)||cast.find(a=>fold(message).includes(fold(a.name)));
   if(named)return named;
-  return cast.filter(a=>perceives(s,a,s.people.p,9)&&range(a)).sort((a,b)=>distance(a,s.people.p)-distance(b,s.people.p))[0];
+  return cast.filter(a=>chance(s,a,playerOf(s))>0&&range(a)).sort((a,b)=>distance(a,playerOf(s))-distance(b,playerOf(s)))[0];
 }
 function narratedPlan(s,text,target){
   const t=fold(text);
@@ -220,11 +201,11 @@ function narratedPlan(s,text,target){
   if(/\b(step back|steps back|back away|walk away)\b/.test(t)&&target)return {action:'away',target:target.id};
   if(!/\b(walk|walked|walks|move|moved|go|went|head|approach|approached|run)\b|yuru|yaklas/.test(t))return null;
   if(/outside|disari/.test(t))return {action:'exit'};
-  const room=rooms.find(([name])=>t.includes(fold(name)));
-  if(room&&s.world==='home')return {action:'visit',room:room[0]};
+  const room=matchRoom(s,text);
+  if(room)return {action:'visit',room:room.name};
   const obj=Object.keys(objects).find(k=>t.includes(fold(objects[k]))||t.split(/\W+/).includes(k));
   if(obj){
-    const p=s.people.p;
+    const p=playerOf(s);
     const positions=[];
     for(let x=p.x-10;x<=p.x+10;x++)for(let y=p.y-10;y<=p.y+10;y++){
       if(tile(s,x,y)?.obj===obj&&perceives(s,p,{x,y,node:p.node},10))positions.push({x,y});
@@ -236,67 +217,192 @@ function narratedPlan(s,text,target){
   if(target&&(t.includes(fold(target.name))||/approach|toward|yaklas/.test(t)))return {action:'approach',target:target.id};
   return null;
 }
-// A round starts with the player's input and stops when the cyclic initiative returns to them.
-export async function advance(s,input,model){
-  const p=s.people.p,cast=cycle(s);
-  const parts=range(p)?parseLine(input.text??(input.say?'"'+input.say+'"':'')):[];
+// Player input is applied immediately. An explicit End turn is the only
+// entry point for NPC turns, effect timers, the clock and AP replenishment.
+export function act(s,input){
+  const p=playerOf(s);
+  if(!range(p))return false;
+  const parts=parseLine(input.text??(input.say?'"'+input.say+'"':''));
   const spoken=parts.filter(e=>e.kind==='say').map(e=>e.text).join(' ');
   const narration=parts.filter(e=>e.kind==='act').map(e=>e.text).join(' ');
-  const message=spoken||narration;
-  const recipient=message?address(s,message,input.target):null;
-  for(const a of cast){
-    if(a.plan?.target && s.people[a.plan.target]?.node!==a.node)a.plan=null;
+  const recipient=parts.length?address(s,spoken||narration,input.target):null;
+  const before=p.spent||0;
+  let done=false,heard=false;
+  function execute(move){
+    if(!move?.action)return false;
+    const previous=p.plan;
+    const ok=perform(s,p,move,remaining(p));
+    if(!ok&&!p.plan)p.plan=previous;
+    if(ok&&input.action!=='continue')p.task=null;
+    if(ok)done=true;
+    return ok;
   }
-  if(message){
-    p.plan=null;
-    const move=narratedPlan(s,narration,recipient);
-    let moved=false;
-    for(const part of parts){
-      if(move&&!moved&&part.kind==='act'){
-        moved=true;
-        if(!perform(s,p,move))continue;
-        if(p.plan)continue;
-      }
-      record(s,p,part.text,part.kind,recipient?.id);
+  if(!parts.length)execute(input.action==='continue'?p.plan:input);
+  // Speak from the tile occupied at that point in the message. A later
+  // movement in the same line must not change who heard the invitation.
+  for(const part of parts){
+    if(part.kind==='act'){
+      const move=narratedPlan(s,part.text,recipient);
+      if(move&&(!execute(move)||p.plan))continue;
     }
-    if(spoken&&(!recipient||!perceives(s,p,recipient,9)))record(s,null,'No one in earshot responds.');
-  } else if(input.action||p.plan)perform(s,p,input.action?input:p.plan);
-  else if(!range(p))record(s,null,'You are asleep.');
-  else record(s,null,'You wait a moment.');
-  const t=++s.rounds[s.node];
-  const check=s.options.interval>0&&t%s.options.interval===0;
-  const eligible=cast.filter(a=>range(a)&&(a===recipient?perceives(s,a,p,9):!a.plan));
-  const first=eligible.indexOf(recipient);
-  const scheduled=new Set();
-  if(first!==-1)scheduled.add(recipient);
+    const witnesses=record(s,p,part.text,part.kind,recipient?.id);
+    if(!recipient||!witnesses.has(recipient.id))continue;
+    if(part.kind==='say')heard=true;
+    // Delivery is captured here, not re-tested after the player moves.
+    const previous=s.pending[recipient.id];
+    const line=previous?.from===p.id?previous:{from:p.id,speech:'',actions:''};
+    const field=part.kind==='say'?'speech':'actions';
+    line[field]=(line[field]+' '+part.text).trim().slice(-2400);
+    s.pending[recipient.id]=line;
+  }
+  if(spoken&&!heard)record(s,null,'Your words did not reach the intended listener.');
+  if(parts.length||done||before!==p.spent)p.acted=true;
+  return done||parts.length>0;
+}
+export function control(s,id){
+  const a=s.people[id];
+  if(!a||a===playerOf(s))return false;
+  s.node=a.node;s.controlled=id;delete s.pending[id];
+  return true;
+}
+export function removeActor(s,id){
+  const a=s.people[id];
+  if(!a||a===playerOf(s))return false;
+  for(const entry of s.log)if(entry.from===id)entry.name=a.name;
+  s.order=s.order.filter(k=>k!==id);delete s.people[id];delete s.pending[id];
+  for(const b of Object.values(s.people)){
+    delete b.relations[id];delete b.locked['bond:'+id];
+    if(b.plan?.target===id)b.plan=null;
+    if(s.pending[b.id]?.from===id)delete s.pending[b.id];
+    for(const e of b.memory)if(e.from===id)e.name=a.name;
+  }
+  return true;
+}
+
+// Local agendas keep running outside the controlled character's line of sight.
+// Each step has its own arrival event, deadline for the next step and location.
+const routines={
+  alice:[['Balcony','Bring in the basil','collects a handful of basil.'],['Kitchen','Deliver the herbs','sets the basil beside the sink.'],['Sitting room','Check the window latch','checks the latch against the wind.'],['Living room','Look for the missing puzzle piece','finds a puzzle piece under the sofa.']],
+  katie:[['Kitchen','Prepare supper','puts a pot of soup on the stove.'],['Living room','Set out the bowls','sets bowls on the table.'],['Bedroom 2','Look for the recipe book','finds an old recipe in a drawer.']]
+};
+function ambient(s,a,t){
+  if(t<(a.nextTask||4))return;
+  const route=s.world==='home'?routines[a.id]:null;
+  const step=a.stage||0;
+  if(route){
+    const [room,goal,result]=route[step%route.length];
+    if(zones(s).some(z=>z.name===room))return {room,goal,result};
+  }
+  const possible=zones(s).filter(z=>!z.builtin&&zoneAt(s,a)!==z);
+  if(possible.length){
+    const room=possible[(step+s.order.indexOf(a.id))%possible.length];
+    return {room:room.name,goal:'Visit '+room.name,result:'looks around '+room.name+'.'};
+  }
+  if(s.world==='home'){
+    const alternate=zones(s).filter(z=>zoneAt(s,a)!==z&&['Living room','Kitchen','Sitting room','Balcony'].includes(z.name));
+    const room=alternate[(step+s.order.indexOf(a.id))%alternate.length];
+    if(room)return {room:room.name,goal:'Spend time in '+room.name,result:'takes a moment to look around.'};
+  }
+  if(t<10)return;
+  const tasks=[['table','Check the tables','straightens a place setting.'],['bar','Check the counter','tidies the counter.'],['plant','Tend the plants','checks the soil.'],['fire','Tend the fire','checks the embers.'],['well','Fetch water','fills a flask.']];
+  for(let i=0;i<tasks.length;i++){
+    const [object,goal,result]=tasks[(step+i+s.order.indexOf(a.id))%tasks.length];
+    for(let x=a.x-12;x<=a.x+12;x++)for(let y=a.y-12;y<=a.y+12;y++)
+      if(tile(s,x,y)?.obj===object)return {object,x,y,goal,result};
+  }
+}
+function beginTask(s,a,task){
+  a.goal=task.goal;
+  a.task={...task,started:s.turn};
+  a.plan={action:'visit',room:task.room,object:task.object,x:task.x,y:task.y};
+}
+function finishTask(s,a,t){
+  const task=a.task;
+  if(!task)return;
+  if(task.result)record(s,a,task.result,'act');
+  remember(a,task.goal+' — completed on turn '+s.turn+'.',s.turn);
+  a.goal=task.nextGoal||('Finished: '+task.goal);
+  a.nextTask=t+3;
+  if(task.result)a.stage=(a.stage||0)+1;
+  a.task=null;
+}
+function pursue(s,a,t){
+  const ok=perform(s,a,a.plan,remaining(a));
+  if(!ok&&a.task){
+    a.task.blocked=(a.task.blocked||0)+1;
+    if(a.task.blocked>=3||!a.plan){
+      a.goal='Find another way to '+a.task.goal.toLowerCase();
+      a.task=null;a.plan=null;a.nextTask=t+2;
+    }
+  }else if(ok&&!a.plan)finishTask(s,a,t);
+}
+export async function advance(s,input={},model){
+  if(input.action||input.text||input.say)act(s,input);
+  const p=playerOf(s),cast=cycle(s);
+  const t=++s.rounds[s.node],check=s.options.interval>0&&t%s.options.interval===0;
+  if(!p.acted)record(s,null,p.name+(range(p)?(p.name==='You'?' wait a moment.':' waits a moment.'):(p.name==='You'?' are asleep.':' is asleep.')));
+  for(const a of cast){
+    if(a.plan?.target&&s.people[a.plan.target]?.node!==a.node)a.plan=null;
+  }
+  const eligible=cast.filter(a=>range(a)&&!a.acted&&(!a.plan||s.pending[a.id]));
+  const scheduled=new Set(eligible.filter(a=>s.pending[a.id]).slice(0,s.options.budget));
   for(let i=0;scheduled.size<s.options.budget&&i<eligible.length;i++)scheduled.add(eligible[(t-1+i)%eligible.length]);
   const fresh=new Set();
   for(const a of cast){
-    if(!range(a))continue;
-    const asked=a===recipient&&perceives(s,a,p,9)&&a.memory.some(e=>e.turn===s.turn&&e.from==='p');
-    let decision;
-    if(model&&scheduled.has(a))decision=await model(s,a,asked,check);
-    decision ||= scripted(s,a,asked&&(!!spoken||/in your hair|sacinda/.test(fold(message))),message);
-    if(decision.act)record(s,a,decision.act,'act',decision.target);
-    if(decision.remember)remember(a,decision.remember,s.turn);
-    if(decision.relationship)shiftBond(s,a,decision.relationship);
-    if(decision.say){
-      record(s,a,decision.say,'say',decision.target);
-      const target=local(s).find(b=>b.id===decision.target);
-      if(target&&target!==a&&!target.locked['bond:'+a.id]&&perceives(s,a,target,9)){
+    if(!range(a)||a.acted)continue;
+    const line=s.pending[a.id],speaker=s.people[line?.from]||p;
+    const message=line?.speech||line?.actions||'';
+    const requested=invitation(s,message);
+    let d;
+    if(model&&scheduled.has(a))d=await model(s,a,!!line,check);
+    if(!line&&a.plan){pursue(s,a,t);continue}
+    if(!d&&!line){
+      const task=ambient(s,a,t);
+      if(task){beginTask(s,a,task);pursue(s,a,t);continue}
+    }
+    d ||= scripted(s,a,!!(line?.speech||requested||/in your hair|sacinda/.test(fold(message))),message,speaker);
+    if(d===a.plan){pursue(s,a,t);continue}
+    if(d.act)record(s,a,d.act,'act',d.target);
+    if(d.remember)remember(a,d.remember,s.turn);
+    if(d.relationship)shiftBond(s,a,d.relationship);
+    if(d.say){
+      const audience=record(s,a,d.say,'say',d.target);
+      const target=s.people[d.target];
+      if(target&&target!==a&&!target.locked['bond:'+a.id]&&audience.has(target.id)){
         const r=relation(target,a.id).slice();r[6]=Math.min(100,r[6]+1);target.relations[a.id]=r;
       }
     }
-    if(decision.mood)a.mood=decision.mood;
-    if(check&&!a.locked.effects&&decision.effect&&!a.effects.some(e=>e.id===decision.effect)){
-      addEffect(s,a,decision.effect);fresh.add(a.id+'|'+decision.effect);
+    if(d.mood)a.mood=d.mood;
+    if(d.goal)a.goal=d.goal;
+    if(check&&!a.locked.effects&&d.effect&&!a.effects.some(e=>e.id===d.effect)){
+      addEffect(s,a,d.effect);fresh.add(a.id+'|'+d.effect);
     }
-    if(asked)a.plan=null;
-    if(decision.action!=='wait')perform(s,a,decision);
+    const agrees=d.accept===true||d.accept!==false&&d.action==='wait'
+      &&!/\b(no|not|later|but|can[’']t|won[’']t|ama|sonra|hayir)\b/i.test(fold(d.say||''))
+      &&/^(okay|ok\b|yes|sure|of course|all right|let[’']s|tamam|olur|hadi|i[’']ll (come|go|meet|follow|be (right )?there))/i.test(d.say||'');
+    const room=d.action==='visit'&&d.room?d.room:requested&&agrees?requested.name:null;
+    if(room){
+      beginTask(s,a,{room,goal:d.goal||'Go to '+room,nextGoal:d.nextGoal});
+      pursue(s,a,t);
+    }else if(d.action==='visit'&&d.object){
+      beginTask(s,a,{object:d.object,x:d.x,y:d.y,goal:d.goal||'Go to the '+objects[d.object].toLowerCase(),nextGoal:d.nextGoal});
+      pursue(s,a,t);
+    }else if(d.action==='wait'){
+      if(a.plan)pursue(s,a,t);
+      else if(!line&&!d.say&&!d.act&&!d.goal){
+        const task=ambient(s,a,t);
+        if(task){beginTask(s,a,task);pursue(s,a,t)}
+      }
+    }else{
+      a.task=null;
+      perform(s,a,d,remaining(a));
+    }
   }
   for(const a of [p,...cast]){
     a.effects=a.effects.filter(e=>fresh.has(a.id+'|'+e.id)||--e.left>0);
     if(check&&!a.locked.effects&&a.plan&&!a.effects.some(e=>e.id==='tired'))addEffect(s,a,'tired');
   }
-  s.turn++;
+  for(const a of Object.values(s.people)){delete a.spent;delete a.acted}
+  for(const a of [p,...cast])delete s.pending[a.id];
+  s.turn++;delete s.retry;
 }

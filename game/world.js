@@ -1,7 +1,9 @@
+import {zoneAt,invalidateRooms} from './rooms.js';
+import {chance,invalidateSound} from './hearing.js';
 import {remember} from './roleplay.js';
-import {furnish,houseRegion,categories,roomAt} from './house.js';
+import {furnish,houseRegion,categories} from './house.js';
 export const nodes = s => s.world==='home'?houseRegion:regions;
-export const locationName = (s,a) => s.world==='home'?roomAt(a.x,a.y):regions[a.node].name;
+export const locationName = (s,a) => zoneAt(s,a)?.name||(s.world==='home'?'Garden':regions[a.node].name);
 // All coordinates are local to a node. Only edits, never generated terrain, enter a save.
 export const SIZE = 64;
 export const regions = [
@@ -78,7 +80,8 @@ export function tile(s,x,y,n=s.node){
 export function paint(s,x,y,type){
   const t=tile(s,x,y);
   if(!t||occupant(s,x,y)||!(type==='erase'||Object.hasOwn(objects,type)))return false;
-  s.edits[s.node][key(x,y)] = floors.includes(type)?{...t,terrain:type}:{...t,obj:type==='erase'?'':type};
+  invalidateRooms(s);invalidateSound(s);
+  s.edits[s.node][key(x,y)] = floors.includes(type)?{...t,terrain:type}:{terrain:t.terrain,obj:type==='erase'?'':type};
   return true;
 }
 export const tiers = ['I','II','III','IV','V'];
@@ -142,8 +145,8 @@ export function newWorld(world="inn"){
   people.katie.perks[0].mode='Resisted';people.bram.perks[0].tier=2;
   people.alice.relations.katie=[86,74,65,0,0,5,90];people.katie.relations.alice=[80,90,53,0,0,0,85];
   people.emma.effects.push({id:'tired',left:5});people.emma.seated=true;
-  const s={version:2,world,notes:'',node:1,turn:1,rounds:[0,0,0],people,order:cast.map(a=>a.id),edits:[{},{},{}],
-    catalog:catalog(), log:[], options:{neighbors:false,grid:false,labels:true,interval:3,budget:1}};
+  const s={version:2,controlled:'p',tags:[],pending:{},world,notes:'',node:1,turn:1,rounds:[0,0,0],people,order:cast.map(a=>a.id),edits:[{},{},{}],
+    catalog:catalog(), log:[], options:{hearing:'classic',overlay:false,neighbors:false,grid:false,labels:true,interval:3,budget:1}};
   if(world==='home'){
     s.node=0;s.rounds=[0];s.edits=[{}];s.order=['p','alice','katie'];
     s.people=Object.fromEntries(s.order.map(id=>[id,people[id]]));
@@ -171,18 +174,29 @@ export function perceives(s,a,b,radius=9) {
   }
   return true;
 }
-export function record(s,a,text,kind='scene',to=''){
-  const entry={turn:s.turn,from:a?.id||'',text,kind,to};
-  const radius=kind==='say'?9:12;
-  if(!a||perceives(s,s.people.p,a,radius)){
-    s.log.push(entry); if(s.log.length>180)s.log.shift();
-  }
-  if(!a)return;
-  for(const witness of local(s)){
-    if(!perceives(s,witness,a,radius)||witness.effects.some(e=>e.id==='sleep'&&a!==witness))continue;
-    if(a.id==='p'&&kind==='say'&&to===witness.id){
-      remember(witness,a.name+' said “'+text+'”',s.turn);
+export const playerOf=s=>s.people[s.controlled||'p'];
+// Roll exactly once per listener and line. The log, request queue and memory
+// all consume that same result, even if the speaker later walks away.
+export function record(s,a,text,kind='scene',to='',random=Math.random){
+  const entry={turn:s.turn,from:a?.id||'',name:a?.name,text,kind,to};
+  const observed=new Set();
+  const speech=kind==='say';
+  if(a){
+    const witnesses=speech&&s.options.hearing==='all'?Object.values(s.people):local(s);
+    for(const witness of witnesses){
+      if(a!==witness){
+        if(speech){
+          const p=chance(s,witness,a);
+          if(p<=0||p<1&&random()>=p)continue;
+        }else if(!perceives(s,witness,a,12)||witness.effects.some(e=>e.id==='sleep'))continue;
+      }
+      observed.add(witness.id);
+      if(a===playerOf(s)&&speech&&to===witness.id)remember(witness,a.name+' said “'+text+'”',s.turn);
+      witness.memory.push({...entry});if(witness.memory.length>32)witness.memory.shift();
     }
-    witness.memory.push({...entry});if(witness.memory.length>32)witness.memory.shift();
   }
+  if(!a||observed.has(playerOf(s).id)){
+    s.log.push(entry);if(s.log.length>180)s.log.shift();
+  }
+  return observed;
 }

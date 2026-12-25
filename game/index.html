@@ -27,7 +27,8 @@
       <button id="mini" data-do="travel" title="Map and travel"><canvas width="128" height="128"></canvas><span class="nodes"></span><i data-icon="Expand"></i></button>
       <div class="zoom glass"><button data-do="out" title="Zoom out"><i data-icon="Minus"></i></button><output></output><button data-do="in" title="Zoom in"><i data-icon="Plus"></i></button></div>
       <div class="tools glass"><button data-do="grid" title="Show grid"><i data-icon="Grid3X3"></i></button><button data-do="center" title="Center on player"><i data-icon="LocateFixed"></i></button><button data-do="focus" title="Expand map"><i data-icon="Maximize2"></i></button></div>
-      <div id="buildbar" hidden></div>
+      <button data-do="continue" class="glass" hidden title="Continue route"><i data-icon="Footprints"></i>Continue</button>
+      <div id="buildbar"  hidden></div>
       <div id="toast" role="status" hidden></div>
     </section>
     <section id="turnbar">
@@ -37,10 +38,14 @@
       <button id="end" class="primary" data-do="end"></button>
     </section>
     <section id="journal">
-      <div class="jhead"><i data-icon="MessagesSquare"></i><strong>Scene log</strong><button data-do="notes" title="Story notes"><i data-icon="NotebookText"></i></button><button data-do="expand" title="Expand log"><i data-icon="Maximize2"></i></button></div>
+      <div class="jhead"><i data-icon="MessagesSquare"></i><strong>Scene log</strong>
+        <button data-do="back" title="Undo"><i data-icon="ArrowLeft"></i></button>
+        <button data-do="forward" title="Redo"><i data-icon="ArrowRight"></i></button>
+        <button data-do="retry" title="Regenerate last turn"><i data-icon="RefreshCw"></i></button>
+        <button data-do="notes"  title="Story notes"><i data-icon="NotebookText"></i></button><button data-do="expand" title="Expand log"><i data-icon="Maximize2"></i></button></div>
       <div id="log" role="log"></div>
       <form id="chat">
-        <div class="target"><i data-icon="Users"></i><select id="target" aria-label="Address"></select><i data-icon="ChevronDown"></i><small id="mode"></small><button type="button" title="Wrap as speech" data-do="wrap:say">“ ”</button><button type="button" title="Wrap as action" data-do="wrap:act">∗ ∗</button></div>
+        <div class="target"><i data-icon="Users"></i><select id="target" aria-label="Address"></select><i data-icon="ChevronDown"></i><small id="mode"></small><button type="button" title="Quick replies and editing" data-do="quick"><i data-icon="Ellipsis"></i></button><button type="button" title="Wrap as speech" data-do="wrap:say">“ ”</button><button type="button" title="Wrap as action" data-do="wrap:act">∗ ∗</button></div>
         <div class="compose"><input id="message" autocomplete="off" maxlength="1200" placeholder="Act or “speak”…" aria-label="Message"><button class="primary" title="Send"><i data-icon="SendHorizontal"></i></button></div>
       </form>
     </section>

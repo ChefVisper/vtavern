@@ -1,9 +1,12 @@
-import {categories,seats,rooms} from './house.js';
+import {zones,enclosure,putTag,removeTag,zoneAt} from './rooms.js';
+import {objectActions} from './objects.js';
+import {Timeline} from './history.js';
+import {categories} from './house.js';
 import {upgrade} from './saves.js';
 import {providers,listModels} from './providers.js';
 import {mini} from './art.js';
-import {newWorld,nodes,locationName,local,objects,occupant,tile,distance,SIZE,paint,key,person,tiers,modes,slots,dimensions,relation} from './world.js';
-import {advance,range,travel,addEffect,walkable,pathTo,fold} from './engine.js';
+import {playerOf,newWorld,nodes,locationName,local,objects,occupant,tile,SIZE,paint,person,tiers,modes,slots,dimensions,relation} from './world.js';
+import {advance,act,control,removeActor,remaining,range,travel,addEffect,walkable,pathTo,fold} from './engine.js';
 import {viewport} from './view.js';
 import {icon} from './icons.js';
 import {texture,colors,portrait} from './art.js';
@@ -13,7 +16,7 @@ const $=sel=>document.querySelector(sel), panel=$('#panel'), message=$('#message
 const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const storage=world=>world==='home'?'vtavern:willow:1':'vtavern:hearth:1';
 const currentKey='vtavern:world',settings='vtavern:connection:1';
-let state=newWorld(), config={...defaults}, busy=false, controller, toastId, building=false, brush='wall', undo=[];
+let state=newWorld(), config={...defaults}, busy=false, controller, toastId, building=false, brush='wall', tagging=false;
 let saveFailed=false;
 try {
   const world=localStorage.getItem(currentKey)==='home'?'home':'inn';
@@ -22,7 +25,27 @@ try {
   const connection=JSON.parse(sessionStorage.getItem(settings));
   if(connection)Object.assign(config,connection);
 }catch{saveFailed=true}
-const player=()=>state.people.p;
+const player=()=>playerOf(state);
+const timelines=new Map();
+function timeline(fresh=false){
+  let store;
+  try{
+    store=sessionStorage;
+    if(fresh)store.removeItem('vtavern:timeline:'+state.world);
+  }catch{}
+  if(fresh||!timelines.has(state.world))timelines.set(state.world,new Timeline(state,store));
+  return timelines.get(state.world);
+}
+let historyLog=timeline();
+function draft(value){
+  try{
+    const k='vtavern:draft:'+state.world+':'+state.controlled;
+    if(value===undefined)message.value=sessionStorage.getItem(k)||'';
+    else sessionStorage.setItem(k,value);
+  }catch{if(value===undefined)message.value=''}
+}
+message.oninput=()=>draft(message.value);
+draft();
 const face=a=>'<img data-id="'+a.id+'" class="avatar" style="--tone:'+colors[a.look]+'" src="'+portrait(a.look)+'" alt="'+esc(a.name)+'">';
 const btn=(doit,html,cls='',title='')=>'<button type="button" data-do="'+doit+'" class="'+cls+'" title="'+esc(title)+'">'+html+'</button>';
 const options=(pairs,selected)=>pairs.map(([id,name])=>'<option value="'+esc(id)+'" '+(String(id)===String(selected)?'selected':'')+'>'+esc(name)+'</option>').join('');
@@ -41,7 +64,8 @@ function toast(text){
   const box=$('#toast');box.hidden=false;box.textContent=text;clearTimeout(toastId);
   toastId=setTimeout(()=>box.hidden=true,3000);
 }
-function save(){
+function save(kind,input){
+  historyLog.save(state,kind,input);
   try{localStorage.setItem(storage(state.world),JSON.stringify(state));localStorage.setItem(currentKey,state.world);saveFailed=false}
   catch{saveFailed=true;toast('Unable to save. Check browser storage.')}
   $('#saved').innerHTML=saveFailed?icon('CircleAlert',16)+' Save failed':icon('CloudCheck',17)+' Saved';
@@ -71,6 +95,7 @@ function logRows(entries){
     const divider=turn!==e.turn?'<div class="divider">Turn '+e.turn+'</div>':'';
     turn=e.turn;
     const a=state.people[e.from];
+    if(!a&&e.from)return divider+'<div class="ambient">'+esc(e.parts[0].name||'Former resident')+' · '+e.parts.map(t=>esc(t.text)).join(' ')+'</div>';
     if(!a)return divider+'<div class="ambient">'+icon('Wind',17)+esc(e.parts[0].text)+'</div>';
     const prose=e.parts.map(t=>t.kind==='act'?'<em>'+esc(t.text)+'</em>':'<span class="spoken">“'+esc(t.text)+'”</span>').join(' ');
     return divider+'<div class="line" style="--tone:'+colors[a.look]+'">'+face(a)+'<div><b>'+esc(a.name)+'</b>'+prose+'</div></div>';
@@ -80,11 +105,11 @@ function render(){
   const p=player(),cast=local(state),time=1170+(state.turn-1)*5;
   const clock=[Math.floor(time/60)%24,time%60].map(n=>String(n).padStart(2,'0')).join(':');
   $('#mini .nodes').innerHTML=nodes(state).map((r,i)=>'<span class="'+(i===state.node?'here':'')+'" title="'+r.name+'">'+icon(r.icon,12)+'</span>').join('');
-  $('#place').innerHTML='<strong>'+icon('MapPin',17)+locationName(state,p)+'</strong><small>'+icon('Crosshair',13)+p.x+', '+p.y+' &nbsp;·&nbsp; '+icon('Footprints',13)+range(p)+' AP</small>';
+  $('#place').innerHTML='<strong>'+icon('MapPin',17)+esc(locationName(state,p))+'</strong><small>'+icon('Crosshair',13)+p.x+', '+p.y+' &nbsp;·&nbsp; '+icon('Footprints',13)+remaining(p)+' AP'+(p.id==='p'?'':' · '+esc(p.name))+'</small>';
   $('#turn').innerHTML='<strong>Turn '+state.turn+'</strong><small>'+icon(time%1440>=1080||time%1440<360?'Moon':'Sun',14)+clock+'</small>';
   const cycle=cast.slice(cast.indexOf(p)).concat(cast.slice(0,cast.indexOf(p)));
   $('#strip').innerHTML=cycle.map(a=>btn('person:'+a.id,face(a),'',a.name)).join(icon('ChevronRight',13));
-  $('#end').innerHTML=busy?icon('Square',15)+' Stop':(p.plan?'Continue':'End turn')+icon('SkipForward',17);
+  $('#end').innerHTML=busy?icon('Square',15)+' Stop':'End turn'+icon('SkipForward',17);
   $('#end').setAttribute('aria-label',$('#end').textContent);
   const old=target.value;
   target.innerHTML=options([['','Everyone'],...cast.filter(a=>a!==p).map(a=>[a.id,a.name])],old);
@@ -95,30 +120,57 @@ function render(){
   for(const b of document.querySelectorAll('#chat button'))b.disabled=busy||building||!range(p);
   message.disabled=busy||building||!range(p);
   $('#end').disabled=building;
-  $('#end').title=p.plan?'Follow path':'Space';
+  $('#end').title='End turn (Space)';
+  $('[data-do=continue]').hidden=busy||building||!p.plan||!remaining(p);
+  $('[data-do=back]').disabled=busy||!historyLog.at;
+  $('[data-do=forward]').disabled=busy||historyLog.at===historyLog.frames.length-1;
+  $('[data-do=retry]').disabled=busy||building||!historyLog.canRetry;
+  $('[data-do=notes]').classList.toggle('active',!!state.direction);
+  if(building)$('[data-do=undo]').disabled=historyLog.current.kind!=='build'||!historyLog.at;
   view.refresh(building);
 }
-function commit(){save();render()}
-async function turn(input={}){
+function commit(kind,input){save(kind,input);render()}
+function restore(i){
+  if(busy||!historyLog.frames[i])return;
+  const old=state;
+  state=historyLog.jump(state,i);
+  if(state.controlled!==old.controlled){draft();target.value='';view.center()}
+  if(state.node!==old.node)view.reset();
+  save();render();view.follow();
+}
+async function turn(input={},retry=false){
   if(busy||building||panel.open)return;
-  const next=structuredClone(state),startNode=state.node;
+  if(input.text||input.action){
+    const p=player(),x=p.x;
+    if(!range(p))return toast('End your turn until awake.');
+    if(!act(state,input)){
+      commit('action');return toast('No usable route or interaction here.');
+    }
+    if(x!==p.x&&(p.x===0&&travel(state,state.node-1,true)||p.x===SIZE-1&&travel(state,state.node+1,true)))view.center();
+    if(input.text){message.value='';draft('')}
+    commit(input.text?'message':'action',input);view.follow();
+    if(!input.text&&p.plan&&!remaining(p))toast('Out of AP. End turn, then continue the route.');
+    return;
+  }
+  const next=retry?historyLog.retry(state):structuredClone(state);
+  if(!next)return;
   controller=new AbortController();busy=true;render();
   const signal=controller.signal;
-  let warning='';
+  let warning='',generated=false;
   try{
-    await advance(next,input,config.enabled?async(s,a,asked,check)=>{
+    await advance(next,{},config.enabled?async(s,a,asked,check)=>{
       if(warning)return;
       $('#mode').textContent=a.name+' is thinking…';
-      try{return await choose(config,s,a,asked,check,signal)}
+      try{const response=await choose(config,s,a,asked,check,signal);generated=true;return response}
       catch(err){
         if(signal.aborted)throw err;
         warning=(err.message.startsWith('Provider HTTP')?err.message:'Invalid model response')+'. Continued locally.';
       }
     }:null);
     if(!signal.aborted){
-      state=next;if(input.text)message.value='';
-      if(player().x===0&&travel(state,startNode-1,true)||player().x===SIZE-1&&travel(state,startNode+1,true))view.center();
-      save();view.follow();
+      if(generated)delete next.direction;
+      state=next;
+      save(retry?'retry':'round');view.follow();
       if(warning)toast(warning);
     }
   }catch(err){toast(signal.aborted?'Turn cancelled.':'Turn failed.');if(!signal.aborted)console.error(err)}
@@ -129,34 +181,52 @@ function tap(q){
   const {x,y}=q,t=tile(state,x,y),a=occupant(state,x,y),p=player();
   if(!t)return toast('Open the mini map to travel.');
   if(building){
+    if(tagging)return labelRoom(x,y);
     if(!paint(state,x,y,brush))return toast('This tile is occupied.');
-    undo.push([key(x,y),t]);if(undo.length>80)undo.shift();
-    save();view.refresh(true);return;
+    commit('build');return;
   }
   if(a)return profile(a.id);
-  if(['open','door'].includes(t.obj)&&distance(p,q)===1){
-    dialog('Door','DoorOpen',row(btn('toggle:'+x+':'+y,t.obj==='door'?'Open':'Close')+btn('walk:'+x+':'+y,'Cross','primary')));return;
-  }
   if(!range(p))return toast('End your turn until awake.');
+  const actions=objectActions(t);
+  if(actions.length){
+    dialog(objects[t.obj],['open','door'].includes(t.obj)?'DoorOpen':'Hand',
+      sub('Walk into reach for 1 AP per tile. Using the object costs 0 AP.')+
+      row(actions.map(([verb,label],i)=>btn('use:'+x+':'+y+':'+verb,label,i?'':'primary')).join('')));
+    return;
+  }
   if(!walkable(state,x,y,p))return toast(objects[t.obj]+' · Occupied tile.');
   if(!pathTo(state,p,q))return toast('No clear path.');
-  turn({action:seats.includes(t.obj)?'sit':'walk',x,y});
+  turn({action:'walk',x,y});
+}
+function labelRoom(x,y){
+  let room;
+  try{enclosure(state,x,y);room=zoneAt(state,{x,y})}
+  catch(err){return toast(err.message)}
+  const custom=room&&!room.builtin;
+  form('Label room','MapPin',row(field('Room name','name',room?.name,'text',48))+
+    row(area('Description and activities','description',room?.description,4))+
+    sub('Characters can use the name and description to find this room. A door always separates rooms, even when open.')+
+    (custom?row(btn('untag:'+room.x+':'+room.y,'Remove label','danger')):''),d=>{
+      putTag(state,x,y,d.name,d.description);panel.close();commit('build');
+    });
+  $('[name=description]').maxLength=500;
 }
 let category='Structure';
 function build(active){
-  building=active;
+  building=active;if(!active)tagging=false;
   const bar=$('#buildbar');bar.hidden=!active;
   if(active){
     bar.innerHTML='<div class="build-head">'+select('','category',Object.keys(categories).map(k=>[k,k]),category)+
-      btn('brush:erase',icon('Eraser'),brush==='erase'?'active':'','Erase')+
+      btn('tag',icon('MapPin',16)+' Label',tagging?'active':'','Label room')+
+      btn('brush:erase',icon('Eraser'),!tagging&&brush==='erase'?'active':'','Erase')+
       btn('undo',icon('Undo2'),'','Undo')+btn('done',icon('Check')+' Done','primary')+
       '</div><div class="build-items">'+Object.entries(categories[category]).map(([id,name])=>btn('brush:'+id,
-        '<img alt="" src="'+texture(id).toDataURL()+'">'+name,brush===id?'active':'')).join('')+'</div>';
+        '<img alt="" src="'+texture(id).toDataURL()+'">'+name,!tagging&&brush===id?'active':'')).join('')+'</div>';
     $('[name=category]').setAttribute('aria-label','Build category');
     $('[name=category]').onchange=e=>{
-      category=e.target.value;brush=Object.keys(categories[category])[0];build(true);
+      tagging=false;category=e.target.value;brush=Object.keys(categories[category])[0];build(true);
     };
-  }else undo=[];
+  }
   render();
 }
 function savedWorld(world){
@@ -176,24 +246,33 @@ function worldDialog(){
 }
 function changeWorld(id,fresh=false){
   if(!fresh)save();
+  if(building)build(false);
   if(!fresh&&saveFailed)return;
   state=fresh?newWorld(id):savedWorld(id);
-  target.value='';message.value='';panel.close();$('main').className='';view.reset();commit();
+  historyLog=timeline(fresh);
+  target.value='';if(fresh)draft('');draft();panel.close();$('main').className='';view.reset();commit();
 }
 function notesDialog(){
   form('Story notes','NotebookText',sub('Shared story direction for AI turns in this world. For private facts, use the Memory tab of one character.')+
-    row(area('Author’s note','notes',state.notes,8)),d=>{
+    row(area('Author’s note','notes',state.notes,5))+
+    row(select('Scene pace','pace',[['natural','Natural'],['slow','Slow burn'],['brisk','Brisk']],state.options.pace)+
+      select('Tone','tone',[['character','Character default'],['warm','Warm'],['tense','Tense'],['playful','Playful'],['reflective','Reflective']],state.options.tone))+
+    row(area('Next AI turn only','direction',state.direction,3))+
+    sub('This cue is used once for the next AI round. It stays out of the scene log.'),d=>{
+      state.options.pace=d.pace;state.options.tone=d.tone;
+      if(d.direction.trim())state.direction=d.direction.trim().slice(0,800);else delete state.direction;
       state.notes=d.notes.slice(0,1800);panel.close();commit();
     });
   $('[name=notes]').maxLength=1800;
+  $('[name=direction]').maxLength=800;
 }
 function mapDialog(){
   dialog('Region map','Map', '<canvas id="bigmap" width="128" height="128"></canvas>'+
     sub('Each region spans 64 × 64 tiles. Inactive regions are paused.')+list(nodes(state).map((r,i)=>
       btn('go:'+i,icon(r.icon,22)+'<span><strong>'+r.name+'</strong><small>'+r.about+'</small></span><small class="push">'+(state.node===i?'You are here':'Fast travel')+'</small>',state.node===i?'active':'')).join('')));
-  if(state.world==='home'){
+  if(zones(state).length){
     const guide=document.createElement('div');guide.className='roomguide';
-    guide.innerHTML='<h3>Walk to a room</h3>'+row(rooms.map(([name],i)=>btn('room:'+i,name)).join(''));
+    guide.innerHTML='<h3>Walk to a room</h3>'+row(zones(state).map(({name,description},i)=>btn('room:'+i,esc(name),'',description)).join(''));
     $('.content').append(guide);
   }
   $('#bigmap').getContext('2d').drawImage($('#mini canvas'),0,0);
@@ -229,7 +308,7 @@ function reorder(ids){
 }
 function settingsDialog(){
   const o=state.options;
-  form('Settings','Settings',row('<h3>Model connection</h3>')+
+  form('Settings','Settings','<div id="general">'+row('<h3>Model connection</h3>')+
     row(check('Enable AI turns','enabled',config.enabled))+
     row(select('Provider','provider',Object.entries(providers).map(([id,v])=>[id,v[0]]),config.provider))+
     row(field('API base URL','url',config.url,'url',240))+
@@ -240,16 +319,24 @@ function settingsDialog(){
     '<div id="effort">'+select('Thinking effort','effort',[['default','Provider default'],['low','Low'],['medium','Medium'],['high','High']],config.effort)+
     sub('Extra thinking can take longer and cost more. Only the final response enters play.')+'</div>'+
     sub('AI sends notes, character context, observations and relevant memories to the selected provider. Requests can cost money. Use a trusted URL. Local mode needs no key.')+
-    '<hr>'+row(check('Show neighboring regions','neighbors',o.neighbors)+check('Tile grid','grid',o.grid)+check('Character names','labels',o.labels))+
+    '<hr>'+row(check('Show neighboring regions','neighbors',o.neighbors)+check('Tile grid','grid',o.grid)+check('Character names','labels',o.labels)+check('Room names on map','roomNames',o.roomNames))+
     row(field('Status check interval in turns (0 disables)','interval',o.interval,'number'))+
-    row(btn('help',icon('CircleHelp')+' Help')+btn('reset',icon('RotateCcw')+' Reset this world','danger')),d=>{
+    row(btn('help',icon('CircleHelp')+' Help')+btn('reset',icon('RotateCcw')+' Reset this world','danger'))+'</div>'+
+    '<div id="hearing" hidden>'+row(select('Hearing mode','hearing',[
+      ['all','Everything'],['classic','Classic'],['flow','Advanced']],o.hearing))+
+    sub('Everything lets every character hear speech across regions. Inactive regions stay paused. Classic uses distance and line of sight. Advanced carries sound along open paths, with loss through walls and closed doors.')+
+    '<hr>'+row(check('Show hearing area on map','overlay',o.overlay))+
+    row(select('Listener','listener',[['','All local NPCs'],...local(state).map(a=>[a.id,a.name])],o.listener))+
+    '<div class="scale"></div><div class="legend"><span>Silent</span><span>Unlikely</span><span>Certain</span></div>'+
+    sub('The combined map shows the best chance among local NPCs. Each listener rolls once per spoken line. Hearing does not force a reply.')+'</div>',d=>{
       if(d.enabled&&!d.model.trim()&&!['horde','kobold'].includes(d.provider))throw Error('Choose a model.');
       endpoint(d.url);
       config={enabled:!!d.enabled,provider:d.provider,url:d.url.trim(),model:d.model.trim(),key:d.key.trim(),effort:d.effort};
       try{sessionStorage.setItem(settings,JSON.stringify(config))}catch{toast('Connection kept for this page only.')}
-      Object.assign(o,{grid:!!d.grid,labels:!!d.labels,neighbors:!!d.neighbors,interval:Math.max(0,Math.floor(+d.interval)),budget:+d.budget});
+      Object.assign(o,{hearing:d.hearing,overlay:!!d.overlay,listener:d.listener,roomNames:!!d.roomNames,grid:!!d.grid,labels:!!d.labels,neighbors:!!d.neighbors,interval:Math.max(0,Math.floor(+d.interval)),budget:+d.budget});
       panel.close();commit();
     });
+  $('.content').insertAdjacentHTML('beforebegin',tabbar([['general','General'],['hearing','Hearing']],'general','settingsTab:'));
   const f=$('#panel form').elements, box=$('#modelList'),status=$('#modelStatus');
   const showEffort=()=>$('#effort').hidden=!['openrouter','nano'].includes(f.provider.value);
   showEffort();
@@ -283,7 +370,7 @@ function settingsDialog(){
 function castDialog(){
   dialog('Characters','Users',list(state.order.map(id=>{
     const a=state.people[id];
-    return btn('person:'+id,face(a)+'<span><strong>'+esc(a.name)+'</strong><small>'+locationName(state,a)+' · '+esc(a.mood)+'</small></span><span class="push">'+icon('ChevronRight')+'</span>');
+    return btn('person:'+id,face(a)+'<span><strong>'+esc(a.name)+(a===player()?' · Playing':'')+'</strong><small>'+esc(locationName(state,a))+' · '+esc(a.mood)+'</small></span><span class="push">'+icon('ChevronRight')+'</span>');
   }).join(''))+row(btn('newperson',icon('UserPlus')+' New character','primary')+btn('order',icon('ListOrdered')+' Turn order')));
 }
 function handle(action){
@@ -304,9 +391,49 @@ function handle(action){
       if(message.value.length+2>message.maxLength)return;
       message.setRangeText(mark+message.value.slice(start,end)+mark,start,end);
       message.focus();message.setSelectionRange(start+1,end+1);
-      return;
+      draft(message.value);return;
     }
-    case 'room':panel.close();return turn({action:'visit',room:rooms[+id][0]});
+    case 'room':panel.close();return turn({action:'visit',room:zones(state)[+id].name});
+    case 'continue':return turn({action:'continue'});
+    case 'settingsTab':
+      for(const name of ['general','hearing']){
+        $('#'+name).hidden=name!==id;
+        $('[data-do="settingsTab:'+name+'"]').classList.toggle('active',name===id);
+      }
+      $('.content').scrollTop=0;return;
+    case 'back':return restore(historyLog.at-1);
+    case 'forward':return restore(historyLog.at+1);
+    case 'retry':return turn({},true);
+    case 'tag':
+      tagging=!tagging;build(true);
+      if(tagging)toast('Tap inside a walled room with a door.');
+      return;
+    case 'untag':
+      removeTag(state,{node:state.node,x:+id,y:+k});panel.close();return commit('build');
+    case 'use':{
+      panel.close();
+      const x=+id,y=+k,object=tile(state,x,y).obj;
+      return turn({action:v==='cross'?'walk':['sit','eat'].includes(v)?v:'use',object,x,y,verb:v});
+    }
+    case 'control':
+      if(control(state,id)){
+        target.value='';draft();panel.close();view.center();commit();
+        toast('Playing as '+player().name+'.');
+      }
+      return;
+    case 'deleteActor':
+      return dialog('Remove character','Trash2',sub('Remove '+esc(state.people[id].name)+' from this world? Past dialogue stays in the log.')+
+        row(btn('close','Cancel')+btn('confirmDelete:'+id,'Remove character','danger')));
+    case 'confirmDelete':
+      if(removeActor(state,id)){panel.close();commit()}
+      return;
+    case 'quick':return quickDialog();
+    case 'shortcuts':return editShortcuts();
+    case 'insert':
+      panel.close();message.setRangeText(shortcuts()[+id],message.selectionStart,message.selectionEnd,'end');
+      message.value=message.value.slice(0,message.maxLength);draft(message.value);message.focus();return;
+    case 'revise':return revise();
+    case 'confirmRevise':return revise(true);
     case 'in':return view.scale(1.25);
     case 'out':return view.scale(.8);
     case 'center':return view.center();
@@ -314,11 +441,8 @@ function handle(action){
     case 'focus':main.classList.toggle('focus');break;
     case 'expand':main.classList.toggle('expanded');$('#log').scrollTop=$('#log').scrollHeight;break;
     case 'build':case 'done':main.classList.remove('expanded');return build(!building);
-    case 'undo':{
-      const prev=undo.pop();if(!prev)return toast('Nothing to undo.');
-      state.edits[state.node][prev[0]]=prev[1];return commit();
-    }
-    case 'brush':brush=id;
+    case 'undo':if(historyLog.current.kind==='build')restore(historyLog.at-1);return;
+    case 'brush':tagging=false;brush=id;
       for(const el of document.querySelectorAll('#buildbar button'))el.classList.toggle('active',el.dataset.do===action);
       return;
     case 'end':return turn();
@@ -354,8 +478,8 @@ function handle(action){
     case 'fill':return autoFill(id,k);
     case 'help':return dialog('How to play','CircleHelp',
       '<h3>Words and actions</h3>'+sub('Select someone or use their name. Put speech in double quotes. Describe actions in plain text or between asterisks. Try: *You open your arms.* “Alice, come hug me.” Or type: I walk to Alice.')+
-      '<h3>Movement</h3>'+sub('Tap an empty tile, use WASD or the arrow keys. Walking one tile or opening a door costs 1 AP. Choose Continue to finish a longer route. A new message or destination replaces your plan.')+
-      '<h3>Worlds and turns</h3>'+sub('Use Worlds to switch saves. Pan by dragging. The mini map opens travel and room controls. Tap the turn counter to change the order. Space waits a turn. In Build, pick a category, then an object, then a tile.')+
+      '<h3>Movement</h3>'+sub('Tap a tile or use WASD and Q/E/Z/C for diagonals. A step costs 1 AP. Chat and interactions are free. Only End turn or Space advances time. Continue resumes a longer route after AP refills. Tap a character to swap places or take control.')+
+      '<h3>Worlds and turns</h3>'+sub('Use Worlds to switch saves. Pan by dragging. The mini map opens travel and room controls. Tap the turn counter to change the order. Space waits a turn. In Build, use Label inside an enclosed room with a door. Try the hearing overlay in Settings. The arrows undo and redo. Regenerate repeats the last AI turn. Ctrl+Up revises your last line. Ctrl+Enter ends the turn.')+
       '<h3>Characters</h3>'+sub('Change feelings in Mind. Lock a relationship to prevent automatic edits. Use Memory to pin lasting facts. The gear fills gaps using local matching or an extra AI request.'));
   }
 }
@@ -365,15 +489,53 @@ document.addEventListener('click',e=>{
   else if(e.target.matches('#log img[data-id]'))handle('person:'+e.target.dataset.id);
 });
 $('#chat').onsubmit=e=>{e.preventDefault();if(message.value.trim())turn({text:message.value,target:target.value})};
+function shortcuts(){
+  return state.options.quick||['*I nod.*','"Come with me."','"Give me a moment."','*I look around.*'];
+}
+function quickDialog(){
+  dialog('Quick replies','MessagesSquare',sub('Insert into your draft, then edit before sending.')+
+    list(shortcuts().map((line,i)=>btn('insert:'+i,esc(line))).join(''))+
+    row(btn('shortcuts','Edit shortcuts')+btn('revise','Edit last message')));
+}
+function editShortcuts(){
+  form('Edit shortcuts','Pencil',row(area('One reply per line','quick',shortcuts().join('\n'),7)),d=>{
+    state.options.quick=d.quick.split('\n').map(t=>t.trim().slice(0,400)).filter(Boolean).slice(0,20);
+    commit();quickDialog();
+  });
+}
+function revise(confirmed=false){
+  const frames=historyLog.frames;
+  let i=historyLog.at;
+  while(i>0&&frames[i].kind!=='message')i--;
+  if(i<1){panel.close();return toast('No recent message to edit.')}
+  if(!confirmed&&(i!==historyLog.at||message.value)){
+    return dialog('Edit last message','Pencil',sub('Rewind to just before this message and replace your draft? Sending a revision replaces later turns.')+
+      sub(esc(frames[i].input.text))+row(btn('close','Cancel')+btn('confirmRevise','Rewind and edit','primary')));
+  }
+  panel.close();restore(i-1);
+  message.value=frames[i].input.text;target.value=frames[i].input.target||'';
+  draft(message.value);message.focus();
+}
 window.onkeydown=e=>{
+  if(!panel.open&&!building&&!busy&&(e.ctrlKey||e.metaKey)){
+    if(e.key==='Enter'){e.preventDefault();return turn()}
+    if(e.key==='ArrowUp'){e.preventDefault();return revise()}
+    if(!/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)&&['z','y'].includes(e.key.toLowerCase())){
+      e.preventDefault();return handle(e.shiftKey||e.key.toLowerCase()==='y'?'forward':'back');
+    }
+  }
   if(panel.open||e.ctrlKey||e.altKey||e.metaKey||/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;
   if(e.key==='Escape'){if(building)build(false);$('main').className='';return}
   if(busy||e.repeat)return;
   if(e.key===' '){e.preventDefault();return turn()}
   if(e.key==='b')return handle('build');
   if(building)return;
-  const q={w:[0,-1],a:[-1,0],s:[0,1],d:[1,0],ArrowUp:[0,-1],ArrowLeft:[-1,0],ArrowDown:[0,1],ArrowRight:[1,0]}[e.key];
-  if(q){e.preventDefault();tap({x:player().x+q[0],y:player().y+q[1]})}
+  const q={q:[-1,-1],e:[1,-1],z:[-1,1],c:[1,1],w:[0,-1],a:[-1,0],s:[0,1],d:[1,0],ArrowUp:[0,-1],ArrowLeft:[-1,0],ArrowDown:[0,1],ArrowRight:[1,0]}[e.key];
+  if(q){
+    e.preventDefault();const x=player().x+q[0],y=player().y+q[1];
+    if(pathTo(state,player(),{x,y})?.length===1)return turn({action:'walk',x,y});
+    toast('That step is blocked.');
+  }
 };
 
 const catalogs={perks:'Perks',effects:'Status effects',clothes:'Clothing'};
@@ -414,17 +576,21 @@ function profile(id,tab=0){
   }
   let html='';
   if(tab===0){
-    html=row(face(a)+'<div class="grow"><strong>'+esc(a.name)+'</strong><br><small>'+locationName(state,a)+' · '+a.x+', '+a.y+' · '+range(a)+' AP</small></div>'+
+    html=row(face(a)+'<div class="grow"><strong>'+esc(a.name)+'</strong><br><small>'+esc(locationName(state,a))+' · '+a.x+', '+a.y+' · '+remaining(a)+' AP</small></div>'+
       (a.node===state.node&&a!==player()?btn('talk:'+id,icon('MessageCircle',16)+' Talk','primary'):''))+
       '<hr>'+heading('profile','Identity',btn('edit:'+id+':profile',icon('Pencil',15),'','Edit'))+
       sub('Age '+(a.age||'—')+' &nbsp; · &nbsp; Height '+(a.height||'—')+' cm &nbsp; · &nbsp; Weight '+(a.weight||'—')+' kg')+
       '<hr>'+group('perks')+'<hr>'+group('effects');
+    if(a!==player())html+='<hr>'+row(btn('control:'+id,icon('UserRound',16)+' Control')+
+      (a.node===state.node?btn('walk:'+a.x+':'+a.y,'Move here / swap'):'')+
+      btn('deleteActor:'+id,icon('Trash2',15)+' Remove','danger'));
     if(a.seated&&a===player())html+=row(btn('stand','Stand up'));
   } else if(tab===1){
     const partners=state.order.filter(v=>v!==id).map(v=>[v,state.people[v].name]);
     html=row('<h3 class="grow">'+esc(a.mood)+'</h3>'+btn('edit:'+id+':mind',icon('Pencil',16)+' Edit'))+
-      '<h3>Goal</h3>'+sub(esc(a.goal||'Not set'))+'<h3>Motivation</h3>'+sub(esc(a.motivation||'Not set'))+
-      '<hr>'+row(select('Feelings toward','other',partners,partners[0][0]))+'<div id="bonds"></div>';
+      '<h3>Goal</h3>'+sub(esc(a.goal||'Not set'))+(a.plan?sub('On the way · '+esc(a.plan.room||objects[a.plan.object]||state.people[a.plan.target]?.name||a.plan.action)):'')+
+      '<h3>Motivation</h3>'+sub(esc(a.motivation||'Not set'))+
+      '<hr>'+row(select('Feelings toward','other',partners,partners[0]?.[0]))+'<div id="bonds"></div>';
   }else if(tab===2){
     html=group('perks',true)+'<hr>'+heading('clothes','Clothing')+
       '<div class="gear">'+Object.entries(slots).map(([slot,name])=>{
@@ -442,6 +608,7 @@ function profile(id,tab=0){
   dialog(a.name,'UserRound',html,tabs);
   if(tab===1){
     const sel=$('[name=other]');
+    if(!sel.value){$('#bonds').textContent='No other characters in this world.';return}
     sel.onchange=()=>{
       const other=sel.value,key='bond:'+other,values=relation(a,other).slice();
       $('#bonds').innerHTML=dimensions.map((name,i)=>'<div class="meter"><span>'+name+'</span>'+
@@ -453,7 +620,7 @@ function profile(id,tab=0){
         const [slider,num]=el.querySelectorAll('input');
         const update=()=>{
           values[i]=+slider.value;num.value=slider.value;
-          a.relations[other]=values.slice();save();
+          a.relations[other]=values.slice();save('bond:'+a.id+':'+other+':'+i);
         };
         slider.oninput=update;
         num.oninput=()=>{if(num.value!==''){slider.value=num.value;update()}};

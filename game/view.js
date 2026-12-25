@@ -1,12 +1,14 @@
+import {hearingMap} from './hearing.js';
+import {zones} from './rooms.js';
 import {drawTerrain,character,colors,mini} from './art.js';
-import {local,SIZE,nodes} from './world.js';
+import {local,SIZE,nodes,playerOf} from './world.js';
 export function viewport(board,get,tap){
   const ctx=board.getContext('2d',{alpha:false}), small=document.querySelector('#mini canvas');
   const miniCtx=small.getContext('2d');
   let hits=[];
   let cx=32.5,cy=32.5,zoom=1,z=32,left=0,top=0,drag=null,hover=null,building=false,ticket;
   function center(onPlayer=true){
-    const p=get().people.p;
+    const p=playerOf(get());
     cx=onPlayer?p.x+.5:32.5;cy=onPlayer?p.y+.5:32.5;draw();
   }
   function reset(){
@@ -63,6 +65,28 @@ export function viewport(board,get,tap){
     const shade=ctx.createRadialGradient(w/2,h/2,Math.min(w,h)*.25,w/2,h/2,Math.hypot(w,h)/2);
     shade.addColorStop(0,'#0c0b1500');shade.addColorStop(.7,'#0c0b1525');shade.addColorStop(1,'#07081191');
     ctx.fillStyle=shade;ctx.fillRect(0,0,w,h);
+    if(s.options.overlay){
+      const listener=s.people[s.options.listener];
+      const ears=listener&&listener.node===s.node?[listener]:local(s).filter(a=>a!==playerOf(s));
+      const overlay=hearingMap(s,ears);
+      for(let y=Math.max(0,Math.floor(-top/z));y<Math.min(SIZE,(h-top)/z);y++)
+        for(let x=Math.max(0,Math.floor(-left/z));x<Math.min(SIZE,(w-left)/z);x++){
+          ctx.fillStyle=overlay[y*SIZE+x];
+          ctx.fillRect(left+x*z,top+y*z,z,z);
+        }
+      ctx.strokeStyle='#faf6c4';ctx.lineWidth=2;
+      for(const ear of ears)ctx.strokeRect(left+ear.x*z,top+ear.y*z,z,z);
+    }
+    if(building||s.options.roomNames){
+      for(const room of zones(s)){
+        const x=left+(room.cx+.5)*z,y=top+(room.cy+.5)*z;
+        const name=room.name.slice(0,25);
+        ctx.font='600 12px system-ui';ctx.textAlign='center';
+        const width=ctx.measureText(name).width+14;
+        ctx.fillStyle='#10121dd9';ctx.fillRect(x-width/2,y-10,width,21);
+        ctx.fillStyle='#ffe7bb';ctx.fillText(name,x,y+5);
+      }
+    }
     if(hover){
       const x=left+hover.x*z,y=top+hover.y*z;
       ctx.fillStyle='#fff4cf29';ctx.fillRect(x,y,z,z);
@@ -71,7 +95,7 @@ export function viewport(board,get,tap){
     const labels=[];hits=[];
     const sorted=local(s).sort((a,b)=>a.y-b.y||a.x-b.x);
     for(const a of sorted){
-      const x=left+a.x*z,y=top+a.y*z,player=a.id==='p';
+      const x=left+a.x*z,y=top+a.y*z,player=a===playerOf(s);
       if(x < -z||x>w+z||y < -z||y>h+z*2)continue;
       ctx.fillStyle='#100c1788';ctx.beginPath();ctx.ellipse(x+z/2,y+z*.89,z*.5,z*.18,0,0,Math.PI*2);ctx.fill();
       if(player){
@@ -132,7 +156,7 @@ export function viewport(board,get,tap){
   return {reset,center,scale,draw,refresh(editing){
     building=editing;mini(miniCtx,get());draw();
   },follow(){
-    const a=get().people.p;
+    const a=playerOf(get());
     if(Math.abs(a.x+.5-cx)*z>board.clientWidth*.34||Math.abs(a.y+.5-cy)*z>board.clientHeight*.30)center();
   }};
 }

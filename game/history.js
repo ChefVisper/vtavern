@@ -1,0 +1,58 @@
+// Only gameplay belongs to undo. Catalog definitions, UI preferences and
+// shared author notes stay live when loading an earlier frame.
+function snapshot({catalog,options,notes,...world}){
+  return JSON.stringify(world);
+}
+export class Timeline {
+  constructor(state,store){
+    this.store=store;
+    this.key='vtavern:timeline:'+state.world;
+    this.frames=[{data:snapshot(state),kind:'start'}];
+    this.at=0;
+    try{
+      const saved=JSON.parse(store?.getItem(this.key));
+      if(saved?.frames?.[saved.at]?.data===this.frames[0].data){
+        this.frames=saved.frames;this.at=saved.at;
+      }
+    }catch{/* A full or unavailable store never blocks play. */}
+  }
+  get current(){return this.frames[this.at]}
+  get canRetry(){return this.at>0&&this.current.kind==='round'}
+  persist(){
+    if(!this.store)return;
+    try{
+      // A short reload buffer. Keep the longer timeline in memory.
+      let start=this.at,end=this.at+1,total=this.current.data.length;
+      while(start>0&&total+this.frames[start-1].data.length<=540000)total+=this.frames[--start].data.length;
+      while(end<this.frames.length&&total+this.frames[end].data.length<=540000)total+=this.frames[end++].data.length;
+      this.store.setItem(this.key,JSON.stringify({frames:this.frames.slice(start,end),at:this.at-start}));
+    }catch{try{this.store.removeItem(this.key)}catch{}}
+  }
+  save(state,kind='edit',input){
+    const data=snapshot(state);
+    if(data===this.current.data)return;
+    this.frames.length=this.at+1;
+    const retry=kind==='retry';
+    const frame={data,kind:retry?'round':kind,input,attempt:retry?(this.current.attempt||0)+1:0};
+    if(retry||kind.startsWith('bond:')&&this.current.kind===kind)this.frames[this.at]=frame;
+    else{
+      this.frames.push(frame);
+      if(this.frames.length>31)this.frames.shift();
+      this.at=this.frames.length-1;
+    }
+    this.persist();
+  }
+  read(s,i){
+    return {...JSON.parse(this.frames[i].data),catalog:s.catalog,notes:s.notes,options:s.options};
+  }
+  jump(state,i){
+    if(!this.frames[i])return state;
+    this.at=i;this.persist();return this.read(state,i);
+  }
+  retry(state){
+    if(!this.canRetry)return;
+    const base=this.read(state,this.at-1);
+    base.retry=(this.current.attempt||0)+1;
+    return base;
+  }
+}

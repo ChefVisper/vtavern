@@ -1,6 +1,7 @@
 import {local,perceives,tile,relation,dimensions,locationName,distance} from './world.js';
-import {rooms} from './house.js';
+import {zones,invitation} from './rooms.js';
 import {range,addEffect,fold} from './engine.js';
+import {objectActions} from './objects.js';
 import {rules} from './prompt.js';
 import {recall} from './roleplay.js';
 import {request} from './providers.js';
@@ -29,9 +30,18 @@ export function perception(s,a,asked,check){
   const seen=[];
   for(let x=a.x-10;x<=a.x+10;x++)for(let y=a.y-10;y<=a.y+10;y++){
     const obj=tile(s,x,y)?.obj;
-    if(obj&&perceives(s,a,{x,y,node:a.node},10))seen.push({kind:obj,ref:x+','+y});
+    if(obj&&perceives(s,a,{x,y,node:a.node},10)){
+      const t=tile(s,x,y),verbs=objectActions(t).map(([id])=>id).filter(id=>!['cross','eat','sit'].includes(id));
+      seen.push({kind:obj,off:t.off||undefined,ref:x+','+y,verbs:verbs.length?verbs:undefined});
+    }
   }
-  return {self:card(s,a),place:locationName(s,a),rooms:s.world==='home'?rooms.map(r=>r[0]):undefined,
+  const request=s.pending?.[a.id];
+  const rooms=zones(s);
+  return {self:card(s,a),place:locationName(s,a),rooms:rooms.map(r=>r.name),
+    roomGuide:rooms.map(({name,description})=>({name,description})),
+    controlled:s.controlled,pace:s.options.pace,tone:s.options.tone,request,possibleDestination:request&&invitation(s,request.speech||request.actions)?.name,
+    commitment:a.task,route:a.plan,variation:s.retry,direction:short(s.direction,800),
+    voices:[...new Set([...(request?.speech?[request.from]:[]),...a.memory.filter(e=>e.kind==='say'&&e.turn===s.turn&&e.from!==a.id&&s.people[e.from]).map(e=>e.from)])],
     notes:short(s.notes,1800),pinned:short(a.pins,2000),recall:recall(a),sitting:a.seated,turn:s.turn,position:[a.x,a.y],movement:range(a),
     directlyAddressed:asked,nearby,objects:seen,history:a.memory.slice(-12).map(e=>({...e,text:short(e.text,600)})),
     allowedEffects:check&&!a.locked.effects?Object.entries(s.catalog.effects).map(([id,v])=>[id,v.desc]):[]};
@@ -39,17 +49,23 @@ export function perception(s,a,asked,check){
 export async function choose(config,s,a,asked,check,signal){
   const view=perception(s,a,asked,check);
   const v=await request(config,rules,view,signal);
-  if(!['wait','approach','away','hug','sit','stand','eat','exit','visit'].includes(v.action))throw Error('Invalid action');
+  if(!['wait','approach','away','hug','sit','stand','eat','exit','visit','use'].includes(v.action))throw Error('Invalid action');
   const present=id=>view.nearby.some(b=>b.id===id);
-  if(v.target&&!present(v.target)||!v.target&&['approach','away','hug'].includes(v.action))throw Error('Invalid target');
+  if(v.target&&!present(v.target)&&!view.voices.includes(v.target))throw Error('Invalid target');
+  if(['approach','away','hug'].includes(v.action)&&!present(v.target))throw Error('Target out of sight');
   const plan={action:v.action,target:v.target||'',say:short(v.say).replace(/^["“]|["”]$/g,''),
     act:short(v.act,220).replace(/^\*|\*$/g,''),mood:short(v.mood,48),remember:short(v.remember,220),
+    accept:typeof v.accept==='boolean'?v.accept:undefined,goal:short(v.goal,180),nextGoal:short(v.nextGoal,180),
     effect:view.allowedEffects.some(([id])=>id===v.effect)?v.effect:''};
-  if(v.action==='visit'){
-    if(view.rooms?.includes(v.room))plan.room=v.room;
+  if(v.action==='visit'||v.action==='use'){
+    if(v.action==='visit'&&view.rooms?.includes(v.room))plan.room=v.room;
     else{
       const obj=view.objects.find(o=>o.ref===v.objectRef);
       if(!obj)throw Error('Unknown destination');
+      if(v.action==='use'){
+        if(!obj.verbs?.includes(v.verb))throw Error('Invalid object action');
+        plan.verb=v.verb;
+      }
       [plan.x,plan.y]=obj.ref.split(',').map(Number);plan.object=obj.kind;
     }
   }

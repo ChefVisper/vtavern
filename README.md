@@ -1,4 +1,4 @@
-# vTavern 0.2
+# vTavern 0.3
 
 A turn-based pixel RPG with local saves, playable offline or with an optional language model. The interface, starter casts and generated NPC dialogue are in English. The old writing desk and the separate classic game are retired.
 
@@ -25,7 +25,7 @@ git switch -c main origin/main
 node server.mjs
 ```
 
-For subsequent updates, use the folder containing your main checkout, stop the server, then run:
+For subsequent updates, use the folder containing your main checkout, stop the server, then run these commands.
 
 ```sh
 git pull --ff-only origin main
@@ -34,13 +34,27 @@ node server.mjs
 
 ## Play
 
-- **Worlds** is the first map-pin icon on small screens. Ember Inn preserves the original three regions. Willow House is a separate single region with a furnished home, two bedrooms, sitting room, living room, kitchen, bathroom, en suite, WC, entry, hallway and balcony. Its mini map includes room destinations. Select one and press Continue to finish a long walk.
-- Tap open ground to move. A step or opening a door costs one action point. Contact requires a cardinal neighbor. A chair is a valid seat but cannot be crossed on the way to a different tile. Each character gets a turn. Tap the turn number to reorder them. Use Space to wait, WASD or the arrows to move, and B to build.
+- **Worlds** is the first map-pin icon on small screens. Ember Inn preserves the original three regions. Willow House is a separate single region with a furnished home, two bedrooms, sitting room, living room, kitchen, bathroom, en suite, WC, entry, hallway and balcony. Its mini map includes room destinations. Select one to walk toward its center. Spend the remaining AP, end your turn, then press Continue to resume a longer route.
+- Tap open ground to move. Each of eight directions costs 1 AP per step. Chat, doors and other interactions are free once in reach. A normal turn has 6 AP. Only **End turn** advances the clock and NPCs, even at zero AP. Contact requires a cardinal neighbor. A chair is a valid seat but cannot be crossed on the way to a different tile. Each character gets a turn. Tap the turn number to reorder them. Use Space to wait, WASD or the arrows to move, Q/E/Z/C for diagonals and B to build. Solid corners block diagonals. People can swap when a route is blocked or you select Move here / swap.
 - Select a character or mention their name. Use double quotes for speech. **You open your arms. "Alice, come hug me."** combines an action with dialogue. Asterisks around an action are optional. The two small buttons above the input wrap selected text. Spoken lines use each speaker’s color.
 - Local narration supports common actions such as **I walk to Alice**, **I sit down** and **I walk to the kitchen**. Freeform gestures and other actions become observed story events. The engine only moves a piece when it recognizes a supported action. Local responses are limited to scripts and simple intent matching. Try telling Alice **"There’s something in your hair."**
 - **Characters → Mind** lets you change seven directional relationship values from 0 to 100 with sliders or numbers. Each direction has its own lock. A model can propose a change of at most five points per dimension for its own character toward a perceived person. Hugs and conversations also have local effects.
-- **Outfit** has separate upper and lower layers and underwear. Add items under **Catalog**. **Build** groups objects by structure, floors, furniture, kitchen, bath, decor and outdoors. Select an item and tap a tile. Undo is available until you finish building.
+- **Outfit** has separate upper and lower layers and underwear. Add items under **Catalog**. **Build** groups objects by structure, floors, furniture, kitchen, bath, decor and outdoors. Select an item and tap a tile. Use the pin labeled **Label** and tap a tile inside a room with walls and at least one door. Edit its name and activities there. Open doors still mark the boundary. Broken enclosures disable the custom label until repaired. Room names appear in Build, the mini map destination list and optionally on the map.
 - The notebook icon in **Scene log** opens story notes. Notes are shared with model-driven NPCs in that world. Use **Memory → Pinned facts** for a character’s private context. Each actor keeps up to 32 observations and 96 longer-lived facts. The prompt includes up to 12 recent observations and eight facts ranked by relevance and recency. Pin critical details to keep them in context. Model recall and interpretation can still vary.
+
+## Shared spaces
+
+- **Settings → Hearing** offers Everything, Classic (default) and Advanced. Everything delivers speech across regions. Other regions keep their turns paused. Classic uses distance and direct sight. Advanced routes sound along the least muffled path through open space, around corners and through barriers. Closing a door reduces the chance of hearing. Seeing a gesture is separate from hearing a line.
+- Enable **Show hearing area on map** and select one character or all local NPCs. Green means certain, yellow through red means progressively less likely and navy means silent. The combined view uses the highest individual probability. The game rolls once per listener per spoken line. A listener can choose silence.
+- Try **"Alice, let's go to the kitchen."** and leave the bathroom before pressing End turn. Her knowledge of the invitation persists. Accepted tasks move independently of the speaker. NPCs continue walking and pursuing their own plans outside your view. In local mode, room names and description words are matched in English and Turkish. A model can infer broader associations.
+- Tap doors, chairs, tables, beds, wash fixtures, bookcases, drink sources, lights or TVs to see contextual actions. The route can bring you into reach. A blocked seat or sealed room may require changing the layout.
+- In a character's overview, choose **Control** to play them where they stand, including in another region. Switching preserves AP already spent. Choose **Remove** to delete any other character from this world. To remove your current character, switch to another first.
+
+## Scene tools
+
+- Scene log arrows or Ctrl+Z / Ctrl+Y away from text fields undo and redo up to 30 recent changes per world. This includes building, room tags, control, character state, movement and chat. Catalog definitions, shared notes and preferences stay current. A smaller reload buffer is kept in tab storage where available. A new action after undo replaces the future.
+- **Regenerate last turn** replays the most recent completed round from just before End turn. It keeps player inputs and replaces that round's outcome. With AI connected it can incur new provider charges. Local scripts may repeat. Stop cancels the pending result.
+- The **…** menu inserts customizable quick replies and can rewind to edit the last message (Ctrl+Up). Unsent drafts are kept per world and character in the same tab. Ctrl+Enter ends a turn. The notebook offers scene pace, tone and a one-round cue, consumed by a successful AI generation. Pacing and tone affect model writing only.
 
 ## Model connections
 

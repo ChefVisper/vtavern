@@ -1,5 +1,5 @@
 import {furniture} from './furniture.js';
-import {noise,tile,local,SIZE,regions} from './world.js';
+import {playerOf,noise,tile,local,SIZE,regions} from './world.js';
 
 const N=24,ink='#211c25', shadow='#170f1985';
 const canvas=(w,h=w)=>Object.assign(document.createElement('canvas'),{width:w,height:h});
@@ -188,7 +188,8 @@ export function drawTerrain(ctx,s,x,y,n,left,top,size,lights){
   join=['bar','table'].includes(obj)?Number(match(-1,0)?.obj===obj)+2*Number(match(1,0)?.obj===obj):0;
   ctx.fillStyle='#120e193e';ctx.fillRect(left+1,top+size*.3,size,size*.79);
   ctx.drawImage(texture(obj,seed,join),left,top,size,size);
-  if(['hearth','lamp','light','fire'].includes(obj)||obj==='table'&&!(join&1)||obj==='bar'&&seed%3===1)
+  if(t.off){ctx.fillStyle='#13151fcc';ctx.fillRect(left,top,size,size)}
+  if(!t.off&&['hearth','lamp','light','fire'].includes(obj)||obj==='table'&&!(join&1)||obj==='bar'&&seed%3===1)
     lights.push([left+size*.5,top+size*.45,obj==='hearth'||obj==='fire'?3.3:2.3]);
 }
 export function mini(ctx,s){
@@ -202,7 +203,7 @@ export function mini(ctx,s){
   for(const a of local(s)){
     ctx.fillStyle='#f0e8cf';ctx.fillRect(a.x*z,a.y*z,z*1.5,z*1.5);
   }
-  const p=s.people.p;
+  const p=playerOf(s);
   for(const [radius,col] of [[3,'#2c1919'],[2.3,'#ffce71'],[1,'#fff8d9']]){
     ctx.fillStyle=col;ctx.beginPath();ctx.arc((p.x+.5)*z,(p.y+.5)*z,radius*z,0,Math.PI*2);ctx.fill();
   }
