@@ -94,6 +94,7 @@ test("independent models, output budgets, thinking and local credentials", async
   await page.getByRole("button", { name: "Notebook", exact: true }).click();
   await page.getByRole("button", { name: "Accept all", exact: true }).click();
   await page.keyboard.press("Control+s");
+  await expect(page.getByRole("status")).toContainText("Saved on this device.");
   await page.reload();
   await page.getByRole("button", { name: "AI", exact: true }).click();
   await expect(page.getByLabel("API key · saved on this device")).toHaveValue(

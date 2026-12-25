@@ -790,11 +790,12 @@ export default function App({
       notes = applyUpdate(notes, u);
     patch({
       notes,
+      pending: pending.filter((u) => id && u.noteId !== id),
       segments: current().segments.map((x, i, a) =>
         i === a.length - 1 ? { ...x, notesAfter: notes } : x,
       ),
     });
-    setPending(pending.filter((u) => id && u.noteId !== id));
+    void store.flush();
   }
   function snapshot() {
     if (!story) return;
@@ -829,7 +830,10 @@ export default function App({
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
-        void store.flush().then(() => setNotice("Saved on this device."));
+        void store.flush().then(() => {
+          if (!useStore.getState().saveError)
+            setNotice("Saved on this device.");
+        });
       }
     };
     window.addEventListener("keydown", onKey);
@@ -1478,7 +1482,10 @@ export default function App({
                           patch={patch}
                           pending={pending}
                           accept={accept}
-                          reject={() => setPending([])}
+                          reject={() => {
+                            setPending([]);
+                            void store.flush();
+                          }}
                         />
                       )}
                       {panel === "greetings" && (
