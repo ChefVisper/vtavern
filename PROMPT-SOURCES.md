@@ -32,3 +32,7 @@ The [vChat generation controls](https://github.com/ChefVisper/vchat-writing/blob
 ## Version 0.5
 
 NPC requests now include the save’s action catalog. The engine gives a chat-trigger match priority in a short context window. A catalog ID resolves to stored duration and distance rules. If the model proposes a new activity, the game validates the target, label, range and duration, then keeps the proposal in that playthrough for review. The prompt distinguishes completed instant events from ongoing turns. Character and catalog generation requests each receive a separate brief without scene history.
+
+## Version 0.6
+
+The revised full and compact prompts request a single ordered reply that can mix multiple gestures and spoken lines. The engine handles sight, hearing, memory and movement separately. Speaker-specific social cues come only from that character’s outgoing relationship. The same visibility rules power the wardrobe and model observations. The prompt inspector includes the selected reply length and the final context after trimming.

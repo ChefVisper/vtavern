@@ -1,6 +1,11 @@
 import {rules} from './prompt.js';
 
 export const sceneTemplate='{{scene}}';
+export const replyStyles={
+  brief:'Brief · 20–45 words',
+  detailed:'Detailed · 55–100 words',
+  immersive:'Immersive · 100–170 words'
+};
 export const parameters=[
   ['context','Max context (tokens)',256,null,1],
   ['maxTokens','Max output (tokens)',1,null,1],
@@ -24,6 +29,7 @@ export function supported(provider,type){
 }
 export function optionsFrom(fields){
   const result={};
+  if(Object.hasOwn(replyStyles,fields.replyStyle))result.replyStyle=fields.replyStyle;
   for(const [id,label,min,max,integer] of parameters){
     const v=fields[id];
     if(v==null||v==='')continue;
@@ -53,9 +59,17 @@ function fit(system,template,data,budget){
   const before=cost();
   if(before>budget&&data?.self){
     view=structuredClone(data);
+    // Keep all names but drop clothing descriptions for background actors first.
+    const focus=view.request?.from||view.activity?.with||view.controlled;
+    for(const b of view.nearby)if(b.id!==focus){
+      for(const item of Object.values(b.clothing||{}))delete item.detail;
+    }
     // Keep the full description for the closest chat trigger first.
     for(const action of view.actionCatalog?.slice(1)||[]){
       if(action.desc?.length>100)action.desc=action.desc.slice(0,99)+'…';
+    }
+    if(view.allowedEffects?.length){
+      view.allowedEffects=view.allowedEffects.map(([id,desc])=>[id,desc.slice(0,140)]);
     }
     input=render();
     // Keep the current request, the pair state, the route and the newest
@@ -63,7 +77,7 @@ function fit(system,template,data,budget){
     const [x,y]=view.position;
     const dist=o=>{const [i,j]=o.ref.split(',').map(Number);return Math.abs(i-x)+Math.abs(j-y)};
     view.objects.sort((a,b)=>dist(a)-dist(b));
-    for(const [key,keep,oldest] of [['objects',12],['actionCatalog',8],['history',4,true],['recall',2],['roomGuide',0],['objects',0],['history',1,true],['recall',0],['actionCatalog',1]]){
+    for(const [key,keep,oldest] of [['objects',12],['actionCatalog',8],['allowedEffects',12],['history',4,true],['recall',2],['roomGuide',0],['objects',0],['history',1,true],['recall',0],['actionCatalog',1],['allowedEffects',1]]){
       const list=view[key];
       while(cost()>budget&&list?.length>keep){
         const n=Math.max(1,Math.ceil((list.length-keep)/2));
@@ -72,7 +86,9 @@ function fit(system,template,data,budget){
       }
     }
     if(cost()>budget){
-      for(const b of view.nearby){delete b.clothing;delete b.visible}
+      for(const b of view.nearby){
+        if(b.id!==focus){delete b.clothing;delete b.visible;delete b.disposition}
+      }
       input=render();
     }
     if(cost()>budget&&view.self.background){
@@ -91,6 +107,7 @@ export function prepare(c,system,data,roleplay=false){
   const limit=opts.context??(thinking&&c.effort==='high'?16384:8192);
   const output=opts.maxTokens??(thinking?{low:1800,medium:3200,high:5200}[c.effort]:k==='horde'?440:k==='kobold'?560:620);
   const template=roleplay&&opts.rawPrompt||sceneTemplate;
+  if(roleplay&&data?.self)data={...data,replyStyle:replyStyles[opts.replyStyle||'detailed']};
   const {input,tokens,trimmed,view}=fit(system,template,data,limit-output);
   const prompt=system+'\nScene data\n'+input+'\nJSON response\n';
   const sampling={};

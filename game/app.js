@@ -1,10 +1,12 @@
+import {wardrobe,wireWardrobe,itemSprite} from './wardrobe.js';
+import {visibleSlot} from './appearance.js';
 import {Archive,originals} from './archive.js';
 import {menuContents} from './menu.js';
 import {durations,rangeLabels,namedAction,saveAction} from './actions.js';
 import {activityState,endActivity,reconcile} from './interactions.js';
 import {generateDefinition,generateCharacter} from './definitions.js';
 import {rules,compactRules} from './prompt.js';
-import {parameters,optionsFrom,prepare,supported,sceneTemplate} from './generation.js';
+import {parameters,replyStyles,optionsFrom,prepare,supported,sceneTemplate} from './generation.js';
 import {zones,enclosure,putTag,removeTag,zoneAt} from './rooms.js';
 import {objectActions} from './objects.js';
 import {Timeline} from './history.js';
@@ -21,6 +23,7 @@ const $=sel=>document.querySelector(sel), panel=$('#panel'), message=$('#message
 const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const lobby=$('#lobby'),archive=new Archive(localStorage);
 let selected=localStorage.getItem('vtavern:world')||'inn',editing=false,slot,scope='',placing=null;
+const globalDefault='vtavern:global-default:1';
 const currentKey='vtavern:world',settings='vtavern:connection:1';
 let state=newWorld(), config={...defaults}, busy=false, controller, toastId, building=false, brush='wall', tagging=false;
 const generationKey='vtavern:generation:1',lastRequests=new Map();
@@ -102,7 +105,7 @@ function logRows(entries){
     const a=state.people[e.from];
     if(!a&&e.from)return divider+'<div class="ambient">'+esc(e.parts[0].name||'Former resident')+' · '+e.parts.map(t=>esc(t.text)).join(' ')+'</div>';
     if(!a)return divider+'<div class="ambient">'+icon('Wind',17)+esc(e.parts[0].text)+'</div>';
-    const prose=e.parts.map(t=>t.kind==='act'?'<em>'+esc(t.text)+'</em>':'<span class="spoken">“'+esc(t.text)+'”</span>').join(' ');
+    const prose=e.parts.map(t=>t.kind==='act'?'<em>*'+esc(t.text)+'*</em>':'<span class="spoken">“'+esc(t.text)+'”</span>').join(' ');
     return divider+'<div class="line" style="--tone:'+colors[a.look]+'">'+face(a)+'<div><b>'+esc(a.name)+'</b>'+prose+'</div></div>';
   }).join('');
 }
@@ -395,6 +398,8 @@ function generationTabs(){
     row(btn('resetGeneration','Reset parameters'))+'</div>'+
     '<div id="prompts" hidden><h3>Roleplay prompts</h3>'+
     sub('Edits apply to all worlds. Keep the JSON action rules in the system prompt. Use {{scene}} once in the raw template for live character and scene data.')+
+    row(select('Reply length for engaged characters','replyStyle',Object.entries(replyStyles),g.replyStyle||'detailed'))+
+    sub('Word counts are targets. Allow enough output tokens for both prose and the JSON fields.')+
     row(area('System prompt','systemPrompt',g.systemPrompt||rules,9))+
     row(area('Raw prompt template','rawPrompt',g.rawPrompt||sceneTemplate,4))+
     row(btn('compactPrompt','Use compact system')+btn('resetPrompts',icon('RotateCcw',15)+' Restore defaults'))+
@@ -421,7 +426,7 @@ function wireGeneration(f){
     f.stops.value='';clear();
   };
   $('[data-do=compactPrompt]').onclick=()=>{f.systemPrompt.value=compactRules;clear()};
-  $('[data-do=resetPrompts]').onclick=()=>{f.systemPrompt.value=rules;f.rawPrompt.value=sceneTemplate;clear()};
+  $('[data-do=resetPrompts]').onclick=()=>{f.systemPrompt.value=rules;f.rawPrompt.value=sceneTemplate;f.replyStyle.value='detailed';clear()};
   $('[data-do=lastPrompt]').onclick=()=>show(existing.name+' · Turn '+existing.turn,existing);
   $('[data-do=previewPrompt]').onclick=()=>{
     clear();
@@ -707,7 +712,6 @@ window.onkeydown=e=>{
 
 const catalogs={perks:'Perks',effects:'Status effects',clothes:'Clothing',actions:'Actions'};
 const tabbar=(items,index,action)=>'<div class="tabs">'+items.map(([key,name])=>btn(action+key,name,String(key)===String(index)?'active':'')).join('')+'</div>';
-const symbols={vest:'Shirt',lining:'Ribbon',underwear:'Ribbon',head:'Crown',neck:'Gem',body:'Shirt',coat:'Shirt',hands:'Hand',belt:'Ribbon',legs:'Shirt',feet:'Footprints',ring:'CircleDot'};
 function newPerson(draft={},brief=''){
   const looks=colors.map((_,i)=>'<label style="min-width:38px;flex:0">'+face({id:'',look:i,name:''})+'<input type="radio" name="look" value="'+i+'" '+(!i?'checked':'')+'></label>').join('');
   form('New character','UserPlus',(brief?row(btn('reviseCharacter','Revise idea')):'')+
@@ -768,11 +772,7 @@ function profile(id,tab=0){
       '<h3>Motivation</h3>'+sub(esc(a.motivation||'Not set'))+
       '<hr>'+row(select('Feelings toward','other',partners,partners[0]?.[0]))+'<div id="bonds"></div>';
   }else if(tab===2){
-    html=group('perks',true)+'<hr>'+heading('clothes','Clothing')+
-      '<div class="gear">'+Object.entries(slots).map(([slot,name])=>{
-        const item=c.clothes[a.gear[slot]];
-        return btn('entry:'+id+':clothes:'+slot,icon(symbols[slot],23)+'<small>'+name+'</small>'+esc(item?.name||'Empty'),'',item?.desc||name);
-      }).join('')+'</div>';
+    html=wardrobe(a,c.clothes,{esc,btn})+'<hr>'+group('perks',true);
   }else if(tab===3){
     html='<form id="longterm">'+row(area('Pinned facts · always included','pins',a.pins,3))+
       row(submit('Save memory'))+'</form><hr><h3>Remembered facts</h3>'+
@@ -782,6 +782,7 @@ function profile(id,tab=0){
     html='<form id="raw">'+row(area('Raw character description','raw',a.raw,9))+row(check('Include in model context and auto-fill','include',a.include))+row(submit())+'</form>';
   }
   dialog(a.name,'UserRound',html,tabs);
+  if(tab===2)wireWardrobe(panel,a,c.clothes,esc);
   if(tab===1){
     const sel=$('[name=other]');
     if(!sel.value){$('#bonds').textContent='No other characters in this world.';return}
@@ -791,7 +792,7 @@ function profile(id,tab=0){
         '<input aria-label="'+name+'" type="range" min="0" max="100" value="'+values[i]+'">'+
         '<input aria-label="'+name+' value" type="number" min="0" max="100" value="'+values[i]+'"></div>').join('')+
         row(check('Lock this relationship','bondLock',a.locked[key]))+
-        sub('Changes save immediately. Only this character’s feelings toward the selected person are affected.');
+        sub('Changes save immediately. These values guide how this character speaks to and acts around the selected person. The reverse relationship is separate.');
       for(const [i,el] of [...panel.querySelectorAll('.meter')].entries()){
         const [slider,num]=el.querySelectorAll('input');
         const update=()=>{
@@ -864,10 +865,18 @@ function editEntry(id,kind,which){
         if(old)old.left=+d.left;else addEffect(state,a,d.item,+d.left);
       }
       commit();profile(id,body||gear?2:0);
-    });
+    },gear?'Equip':'Save');
+  if(gear)$('#panel form [data-do=close]').dataset.do='person:'+id+':2';
   const item=$('[name=item]'),tier=$('[name=tier]');
   item.onchange=()=>{
     const def=defs[item.value];
+    if(gear){
+      const visible=visibleSlot(a,which);
+      $('#hint').innerHTML='<div class="clothingDetail"><img alt="" src="'+itemSprite(which,item.value,def)+'">'+
+        '<div><strong>'+esc(def.name)+'</strong><small>'+esc(def.desc)+'</small><span>'+
+        icon(visible?'Eye':'EyeOff',14)+(visible?'Visible to others':'Covered layer')+(item.value===current?' · Equipped':'')+'</span></div></div>';
+      return;
+    }
     if(tier)tier.parentElement.hidden=!def.levels.length;
     $('#hint').textContent=def.desc+(tier&&def.levels.length?'\n'+def.levels[tier.value-1]:'');
     if(!old&&kind==='effects')$('[name=left]').value=def.duration;
@@ -929,24 +938,34 @@ function characterIdea(brief=''){
   $('[name=idea]').maxLength=1600;
 }
 
+function scopeTag(o){
+  return o.global?'<span class="scopeTag">Global</span>':'';
+}
 function catalog(kind='perks'){
   const defs=state.catalog[kind];
   dialog('Catalog','BookOpen',row('<input aria-label="Search" placeholder="Search catalog…" id="search">'+btn('editdef:'+kind,icon('Plus',16)+' Add','primary'))+
-    row(btn('generateDef:'+kind,icon('Sparkles',16)+' Generate with AI'))+
+    row(btn('generateDef:'+kind,icon('Sparkles',16)+' Generate with AI')+
+      (kind==='clothes'?'':'<label class="defaultGlobal" title="For new perks, status effects and actions"><input name="globalDefault" type="checkbox" '+
+        (localStorage.getItem(globalDefault)==='on'?'checked':'')+'>Global by default</label>'))+
     (kind==='actions'?'<div id="discover">'+discovered()+'</div>':'')+'<div class="list" id="results"></div>',tabbar(Object.entries(catalogs),kind,'book:'));
   if($('nav [data-do=book]').classList.contains('hasDraft'))$('[data-do="book:actions"]').classList.add('hasDraft');
+  const toggle=$('[name=globalDefault]');
+  if(toggle)toggle.onchange=()=>{
+    try{localStorage.setItem(globalDefault,toggle.checked?'on':'off')}
+    catch{toggle.checked=!toggle.checked;$('.error').textContent='Could not save this setting.'}
+  };
   const search=$('#search');
   search.oninput=()=>{
     const matches=Object.entries(defs).filter(([,o])=>fold(o.name+' '+o.desc+' '+(o.aliases||'')).includes(fold(search.value)));
     if(kind==='actions'){
       $('#results').innerHTML=matches.map(([id,o])=>'<div class="actionRow">'+btn('editdef:actions:'+id,
-        '<div class="grow"><strong style="color:'+esc(o.color)+'">'+esc(o.name)+'</strong><small>'+durations[o.duration]+' · '+rangeLabels[o.range]+
+        '<div class="grow"><strong style="color:'+esc(o.color)+'">'+esc(o.name)+scopeTag(o)+'</strong><small>'+durations[o.duration]+' · '+rangeLabels[o.range]+
         ' tiles</small><small>'+esc(o.desc)+'</small></div>'+icon('Pencil',15))+
         (editing?'':btn('useAction:'+id,'Use'))+'</div>').join('')||sub('No matches.');
       return;
     }
     $('#results').innerHTML=matches.map(([id,o])=>btn('editdef:'+kind+':'+id,
-      '<div class="grow"><strong style="color:'+o.color+'">'+esc(o.name)+(o.levels?.length?' · I–V':'')+(o.slot?' · '+slots[o.slot]:'')+(o.duration?' · '+o.duration+' turns':'')+'</strong><small>'+esc(o.desc)+'</small></div>'+icon('Pencil',15))).join('')||sub('No matches.');
+      '<div class="grow"><strong style="color:'+o.color+'">'+esc(o.name)+(o.levels?.length?' · I–V':'')+(o.slot?' · '+slots[o.slot]:'')+(o.duration?' · '+o.duration+' turns':'')+scopeTag(o)+'</strong><small>'+esc(o.desc)+'</small></div>'+icon('Pencil',15))).join('')||sub('No matches.');
   };search.oninput();
 }
 function definitionIdea(kind,brief=''){
@@ -975,14 +994,19 @@ function definitionIdea(kind,brief=''){
 function editDefinition(kind,id,draft,brief,source){
   const defs=state.catalog[kind],o=draft||defs[id]||{color:'#eac37d',duration:4},perk=kind==='perks';
   const review=draft?row('<strong class="grow">'+(source?'Discovered':'AI draft')+' · Not saved</strong>'+(brief?btn('reviseIdea','Revise idea'):'')):'';
+  const share=!!o.global||!id&&localStorage.getItem(globalDefault)==='on';
+  const sharing=kind==='clothes'?'':'<label class="scopeControl"><span><strong>Global</strong><small>'+
+    (o.global?'Edits apply to all worlds. Switch off to stop sharing and keep a local copy.':'Share this definition with all worlds and saves in this browser.')+
+    '</small></span><input name="global" type="checkbox" role="switch" aria-label="Global" '+(share?'checked':'')+'></label>';
   form(catalogs[kind],'BookOpen',review+row(field('Name','name',o.name,'text',kind==='actions'?44:40)+field('Color','color',o.color,'color'))+
-    row(area('Description','desc',o.desc,3))+(perk?row(check('Physical trait','body',o.body)+check('Tiered','leveled',o.levels?.length))+
+    row(area('Description','desc',o.desc,3))+sharing+(perk?row(check('Physical trait','body',o.body)+check('Tiered','leveled',o.levels?.length))+
       '<div id="levels" class="list">'+tiers.map((t,i)=>field('Tier '+t,'l'+i,o.levels?.[i],'text',180)).join('')+'</div>':
       kind==='actions'?row(select('Duration','duration',Object.entries(durations),o.duration)+
         select('Range in tiles','range',Object.entries(rangeLabels),o.range))+row(field('Chat triggers · comma separated','aliases',o.aliases,'text',240))+
         (!editing&&!id?row(check('Also add to future games in this world','future',false)):''):
       kind==='effects'?row(field('Default turns','duration',o.duration,'number')):
       row(select('Clothing slot','slot',Object.entries(slots),o.slot))),d=>{
+      const key=id||crypto.randomUUID();
       const def={name:d.name.trim(),desc:d.desc.trim(),color:d.color};
       if(!def.name||!def.desc)throw Error('Name and description are required.');
       if(perk){
@@ -990,14 +1014,16 @@ function editDefinition(kind,id,draft,brief,source){
         if(def.levels.some(v=>!v))throw Error('Describe each tier.');
       }else if(kind==='actions'){
         const entry={...def,duration:d.duration,range:d.range,aliases:d.aliases};
-        if(d.future&&!editing&&!id){
-          if(namedAction(state,entry.name))throw Error('That action name is already in use.');
+        const staging={catalog:{actions:{...defs}},discoveries:state.discoveries};
+        saveAction(staging,key,entry,source);
+        if(d.future&&!d.global&&!editing&&!id){
           const design=archive.design(selected);
           if(namedAction(design,entry.name))throw Error('Already in this world’s starting catalog. Uncheck future games or rename the action.');
-          saveAction(design,null,entry);
+          saveAction(design,key,entry);
           archive.saveDesign(selected,design);
         }
-        saveAction(state,id,entry,source);
+        archive.shared.set(state,kind,key,staging.catalog.actions[key],!!d.global);
+        state.discoveries=staging.discoveries;
         commit();return catalog(kind);
       }else if(kind==='effects'){
         def.duration=+d.duration;
@@ -1006,9 +1032,18 @@ function editDefinition(kind,id,draft,brief,source){
         if(o.slot&&d.slot!==o.slot&&Object.values(state.people).some(a=>a.gear[o.slot]===id))throw Error('Unequip this item before moving its slot.');
         def.slot=d.slot;
       }
-      defs[id||crypto.randomUUID()]=def;commit();catalog(kind);
+      if(kind==='clothes')defs[key]=def;
+      else archive.shared.set(state,kind,key,def,!!d.global);
+      commit();catalog(kind);
     },draft?'Save to catalog':'Save');
-  if(kind==='actions')$('[name=desc]').maxLength=500;
+  if(kind==='actions'){
+    $('[name=desc]').maxLength=500;
+    const scope=$('[name=global]'),future=$('[name=future]');
+    if(future){
+      scope.onchange=()=>{future.disabled=scope.checked;future.closest('.row').hidden=scope.checked};
+      scope.onchange();
+    }
+  }
   if(brief)$('[data-do=reviseIdea]').onclick=()=>definitionIdea(kind,brief);
   if(perk){
     const toggle=$('[name=leveled]');

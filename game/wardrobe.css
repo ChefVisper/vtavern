@@ -1,0 +1,73 @@
+dialog:has(.wardrobe){width:592px}
+#panel:has(.wardrobe) .content{padding-top:10px}
+.dressTools,.garmentHint>div,.crest,.fitting,.clothingDetail{display:flex;align-items:center}
+.dressTools{gap:7px;margin-bottom:10px}
+.dressTools h3{margin:0;font:700 20px Lora,Georgia,serif}
+.dressTools small{color:var(--gold);margin-right:auto;font-variant-numeric:tabular-nums}
+.dressTools button{min-height:34px;min-width:34px;padding:7px 9px;font-size:13px;gap:6px}
+.dressTools button:last-child{color:var(--gold);background:#39322d}
+.fitting{
+  position:relative;isolation:isolate;align-items:stretch;gap:10px;padding:10px;
+  border:1px solid #444147;box-shadow:inset 0 0 34px #0908135c;
+  border-radius:13px;overflow:hidden;background:
+    radial-gradient(ellipse at 50% 46%,#66504488,transparent 54%),
+    linear-gradient(0deg,#1a191e,#242328);
+}
+.fitting:before{content:"";position:absolute;inset:0;z-index:-1;background:
+  linear-gradient(45deg,#eac37d08 25%,transparent 25% 75%,#eac37d08 75%),
+  linear-gradient(45deg,#eac37d08 25%,transparent 25% 75%,#eac37d08 75%);
+  background-position:0 0,11px 11px;background-size:22px 22px}
+.rail{display:grid;flex:1;gap:6px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.socket{position:relative;min-width:0;height:49px;padding:5px 8px;gap:8px;justify-content:start;text-align:left;border:1px solid #454249;background:#302e34;box-shadow:inset 0 1px #ffffff09,0 2px 3px #0002}
+.socket:focus-visible,.socket:hover{outline:none;border-color:var(--gold);background:#453c36}
+.socket img{display:block;width:35px;height:35px;filter:drop-shadow(0 2px 1px #0a08134d)}
+.socket span{min-width:0}
+.socket :is(b,small){display:block;text-overflow:ellipsis;overflow:hidden}
+.socket b{font:550 13px DM,system-ui;margin-top:1px}
+.socket small{color:#bcb5b2;font-size:11px}
+.socket.vacant{background:#18181e99;color:#9896a0;border-style:dashed}
+.vacant img{filter:grayscale(1);opacity:.43}
+.socket.vacant:hover img,.socket.vacant:focus-visible img{opacity:.8}
+.mirror{position:relative;display:flex;align-items:center;justify-content:center;flex-direction:column;min-width:0;width:37%;text-align:center;
+  background:radial-gradient(ellipse at center,#f6bf5717,transparent 74%);color:var(--gold)}
+.mirror:before,.mirror:after{content:"";position:absolute;z-index:-1;inset:8% 0 10%;border:1px solid #e5b67138;border-radius:90px 90px 9px 9px;background:linear-gradient(#f8cb6a0d,transparent)}
+.mirror:after{inset:calc(8% + 5px) 5px calc(10% + 5px);background:none;border-color:#f7c77519}
+.mirror strong{max-width:90%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font:700 19px Lora,Georgia,serif;letter-spacing:-.4px;margin-top:21px}
+.mirror small{font-size:11px;position:relative;top:1px;background:#1f1d21;color:#bdb6b4;padding:0 8px}
+.crest{gap:6px;margin:0 0 18px}
+.crest i{height:1px;width:24px;background:linear-gradient(90deg,transparent,#d7a766)}
+.crest i:last-child{transform:scaleX(-1)}
+.plinth{position:relative;width:93%;max-width:155px;padding-top:4px}
+.plinth img{display:block;width:100%;height:auto;position:relative}
+.plinth:before,.plinth:after{content:"";position:absolute;left:2%;bottom:-4%;width:96%;height:17%;border-radius:50%;background:linear-gradient(#423633,#79604c);box-shadow:0 3px #40332f,0 5px #141218,0 8px 13px #0006;border:1px solid #99744e}
+.plinth:after{width:78%;height:11%;left:11%;bottom:-1%;background:#271e21bf;border-color:#9b785e;box-shadow:inset 0 3px #140e1750;z-index:-1}
+.plinth:before{z-index:-1}
+.garmentHint{min-height:62px;border:1px solid #ffffff0e;border-radius:9px;background:#29292e;margin-top:9px;padding:9px 11px;font-size:13px}
+.garmentHint>div{justify-content:space-between;gap:6px}
+.garmentHint>div small,.clothingDetail span{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;color:var(--gold);font-size:12px}
+.garmentHint>small{display:block;margin-top:4px}
+.clothingDetail{padding:14px 12px;border-radius:10px;background:#29292f;gap:15px}
+.clothingDetail img{width:60px;height:60px;padding:6px;background:#1d1d22;border:1px solid #514942;border-radius:9px}
+.clothingDetail small{display:block;margin:4px 0}
+@media(max-width:555px){
+ .fitting{gap:7px;padding:8px}
+ .rail{flex:none;width:21%;gap:5px}
+ .mirror{width:auto;flex:1}
+ .socket{flex-direction:column;gap:0;padding:2px 0;height:48px;justify-content:center}
+ .socket b{display:none}
+ .socket small{color:#e4dcd5;font-size:10px;line-height:12px}
+ .vacant small{color:#aaa6af}
+ .socket img{width:32px;height:32px}
+ .dressTools h3{font-size:18px}
+ .dressTools{gap:5px}
+ .dressTools button{padding:5px 7px}
+ .dressTools small{font-size:12px}
+ .plinth{max-width:134px}
+ .mirror:before{inset:8% 0 9%}
+ .mirror:after{inset:calc(8% + 4px) 4px calc(9% + 4px)}
+}
+@media(max-width:370px){
+ .rail{width:22%}
+ .socket small{font-size:9px}
+ .dressTools h3{font-size:17px}
+}

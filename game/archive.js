@@ -1,3 +1,4 @@
+import {SharedCatalog} from './shared.js';
 import {newWorld,record} from './world.js';
 import {upgrade} from './saves.js';
 
@@ -10,7 +11,7 @@ const read=raw=>upgrade(JSON.parse(raw));
 // Separate keys per run avoid rewriting every world for each tile of a walk.
 // Original saves keep their original keys. A new game never reuses a live key.
 export class Archive {
-  constructor(storage){this.storage=storage;this.unreadable=new Set()}
+  constructor(storage){this.storage=storage;this.shared=new SharedCatalog(storage);this.unreadable=new Set()}
   worlds(){
     const worlds=new Map(Object.entries(originals).map(([id,name])=>[id,{id,name,base:id}]));
     for(let i=0;i<this.storage.length;i++){
@@ -31,14 +32,14 @@ export class Archive {
   }
   design(id){
     const raw=this.storage.getItem(designs+id);
-    if(raw)return read(raw);
+    if(raw)return this.shared.apply(read(raw));
     if(!Object.hasOwn(originals,id))throw Error('World not found.');
-    return newWorld(id);
+    return this.shared.apply(newWorld(id));
   }
   saveDesign(id,state){
     if(state.turn!==1)throw Error('A world design must start on turn one.');
     // Visiting a region in Build is a camera choice. Only Control sets the starter.
-    this.storage.setItem(designs+id,JSON.stringify({...state,node:state.people[state.controlled].node}));
+    this.storage.setItem(designs+id,JSON.stringify({...this.shared.localState(state),node:state.people[state.controlled].node}));
   }
   create(title,base,opening=''){
     const name=title.trim().slice(0,48);
@@ -54,14 +55,14 @@ export class Archive {
     this.saveDesign(id,state);
     return id;
   }
-  load(id){
+  load(id,summary=false){
     const raw=this.storage.getItem(key(id));
     if(!raw)throw Error('Save not found.');
     const state=read(raw);
     const slot=state._save||{id,worldId:id,name:'Original save',updated:0};
     if(slot.id!==id||!slot.worldId||typeof slot.name!=='string'||!state.people[state.controlled])throw Error('Invalid save.');
     delete state._save;
-    return {state,slot};
+    return {state:summary?state:this.shared.apply(state),slot};
   }
   list(worldId){
     const list=[];
@@ -71,7 +72,7 @@ export class Archive {
       if(!id)continue;
       let game;
       try{
-        game=this.load(id);
+        game=this.load(id,true);
         this.unreadable.delete(k);
       }catch{this.unreadable.add(k);continue}
       const {slot,state}=game;
@@ -83,7 +84,7 @@ export class Archive {
   }
   save(slot,state){
     const meta={...slot,updated:Date.now()};
-    this.storage.setItem(key(slot.id),JSON.stringify({...state,_save:meta}));
+    this.storage.setItem(key(slot.id),JSON.stringify({...this.shared.localState(state),_save:meta}));
     slot.updated=meta.updated;
   }
   start(worldId,title){

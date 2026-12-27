@@ -5,7 +5,8 @@ import {zones,invitation} from './rooms.js';
 import {range,addEffect,fold} from './engine.js';
 import {objectActions} from './objects.js';
 import {rules} from './prompt.js';
-import {recall} from './roleplay.js';
+import {recall,modelReply} from './roleplay.js';
+import {outfit,socialCues} from './appearance.js';
 import {request} from './providers.js';
 export {defaults,endpoint} from './providers.js';
 
@@ -19,15 +20,18 @@ function card(s,a){
       return {trait:def.name,meaning:def.desc,level:def.levels[p.tier-1],mode:p.mode};
     }),
     conditions:a.effects.map(e=>({meaning:c.effects[e.id].desc,remaining:e.left})),
-    outfit:Object.values(a.gear).map(id=>c.clothes[id].name)};
+    outfit:outfit(s,a,true)};
+}
+function feelings(a,id){
+  const scores=relation(a,id);
+  return {attitude:Object.fromEntries(dimensions.map((k,i)=>[k,scores[i]])),disposition:socialCues(scores)};
 }
 export function perception(s,a,asked,check){
   const nearby=local(s).filter(b=>a!==b&&perceives(s,a,b,10)).map(b=>({
     id:b.id,name:b.name,x:b.x,y:b.y,distance:distance(a,b),sitting:b.seated,
-    attitude:Object.fromEntries(dimensions.map((k,i)=>[k,relation(a,b.id)[i]])),
+    ...feelings(a,b.id),
     visible:b.perks.filter(p=>s.catalog.perks[p.id].body).map(p=>s.catalog.perks[p.id].name),
-    clothing:Object.entries(b.gear).filter(([slot])=>!['underwear','vest','lining'].includes(slot)
-      &&!(slot==='body'&&b.gear.coat)).map(([,id])=>s.catalog.clothes[id].name)
+    clothing:outfit(s,b)
   }));
   const seen=[];
   for(let x=a.x-10;x<=a.x+10;x++)for(let y=a.y-10;y<=a.y+10;y++){
@@ -38,6 +42,10 @@ export function perception(s,a,asked,check){
     }
   }
   const request=s.pending?.[a.id];
+  const voices=[...new Set([...(request?.speech?[request.from]:[]),...a.memory.filter(e=>e.kind==='say'&&e.turn===s.turn&&e.from!==a.id&&s.people[e.from]).map(e=>e.from)])];
+  const heard=voices.filter(id=>s.people[id]&&!nearby.some(b=>b.id===id)).map(id=>({
+    id,name:s.people[id].name,...feelings(a,id)
+  }));
   const rooms=zones(s);
   const hint=request&&matchAction(s,[request.actions,request.speech].join(' '));
   const catalog=Object.entries(s.catalog.actions).sort(([,a],[,b])=>Number(b===hint)-Number(a===hint));
@@ -48,9 +56,9 @@ export function perception(s,a,asked,check){
     currentAction:s.activities?.find(pair=>pair.ids.includes(a.id))?.definition,
     activity:activityState(s,a),latestInstruction:request?.directive||interruption(request?.speech||''),
     commitment:a.task,route:a.plan,variation:s.retry,direction:short(s.direction,800),
-    voices:[...new Set([...(request?.speech?[request.from]:[]),...a.memory.filter(e=>e.kind==='say'&&e.turn===s.turn&&e.from!==a.id&&s.people[e.from]).map(e=>e.from)])],
+    voices,heard:heard.length?heard:undefined,
     notes:short(s.notes,1800),pinned:short(a.pins,2000),recall:recall(a),sitting:a.seated,turn:s.turn,position:[a.x,a.y],movement:range(a),
-    directlyAddressed:asked,nearby,objects:seen,history:a.memory.slice(-12).map(e=>({...e,text:short(e.text,600)})),
+    directlyAddressed:asked,nearby,objects:seen,history:a.memory.slice(-12).map(e=>({...e,text:short(e.text,1300)})),
     allowedEffects:check&&!a.locked.effects?Object.entries(s.catalog.effects).map(([id,v])=>[id,v.desc]):[]};
 }
 export async function choose(config,s,a,asked,check,signal){
@@ -63,8 +71,8 @@ export async function choose(config,s,a,asked,check,signal){
   if(v.target&&!present(v.target)&&!view.voices.includes(v.target))throw Error('Invalid target');
   if(['approach','away','hug','interact'].includes(v.action)&&!present(v.target)
     &&!(v.action==='approach'&&view.latestInstruction==='recall'&&v.target===view.request?.from))throw Error('Target out of sight');
-  const plan={action:v.action,target:v.target||'',say:short(v.say).replace(/^["“]|["”]$/g,''),
-    act:short(v.act,220).replace(/^\*|\*$/g,''),mood:short(v.mood,48),remember:short(v.remember,220),
+  const plan={action:v.action,target:v.target||'',...modelReply(v),
+    mood:short(v.mood,48),remember:short(v.remember,220),
     accept:typeof v.accept==='boolean'?v.accept:undefined,goal:short(v.goal,180),nextGoal:short(v.nextGoal,180),
     effect:view.allowedEffects.some(([id])=>id===v.effect)?v.effect:''};
   if(v.action==='interact'){

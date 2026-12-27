@@ -1,4 +1,4 @@
-# vTavern 0.5
+# vTavern 0.6
 
 A turn-based pixel RPG with local saves, playable offline or with an optional language model. The interface, starter casts and generated NPC dialogue are in English. The old writing desk and the separate classic game are retired.
 
@@ -38,7 +38,7 @@ node server.mjs
 - To replay the house, select **Willow House → New game**, give the new story a name and start. The old story keeps its turn, dialogue, relationships, buildings, equipment, catalog and character memories.
 - **New world** creates a separate design from an empty 64 × 64 meadow, the original house or the original inn and village. You can enter your own opening scene. It becomes the first log entry and an editable story note.
 - **Build**, **Characters** and **Catalog** in the main menu edit the starting design for future games. Use the mini map to edit another region. Select **New character** or **Generate with AI** to review and add cast members. **Set position** lets you tap a starting tile. **Start as** changes who you control at the beginning. Use **Main menu** to finish editing.
-- Inside a running game, changes belong to that save. Each save has independent progress, undo history and chat drafts. Model connections and generation preferences are shared.
+- Inside a running game, changes belong to that save unless you explicitly share a catalog entry. Each save has independent progress, undo history and chat drafts. Model connections and generation preferences are shared.
 
 ## Play
 
@@ -47,8 +47,22 @@ node server.mjs
 - Select a character or mention their name. Use double quotes for speech. **You open your arms. "Alice, come hug me."** combines an action with dialogue. Asterisks around an action are optional. The two small buttons above the input wrap selected text. Spoken lines use each speaker’s color.
 - Local narration supports common actions such as **I walk to Alice**, **I sit down** and **I walk to the kitchen**. Freeform gestures and other actions become observed story events. The engine only moves a piece when it recognizes a supported action. Local responses are limited to scripts and simple intent matching. Try telling Alice **"There’s something in your hair."**
 - **Characters → Mind** lets you change seven directional relationship values from 0 to 100 with sliders or numbers. Each direction has its own lock. A model can propose a change of at most five points per dimension for its own character toward a perceived person. Hugs and conversations also have local effects.
-- **Outfit** has separate upper and lower layers and underwear. Add items under **Catalog**. **Build** groups objects by structure, floors, furniture, kitchen, bath, decor and outdoors. Select an item and tap a tile. Use the pin labeled **Label** and tap a tile inside a room with walls and at least one door. Edit its name and activities there. Open doors still mark the boundary. Broken enclosures disable the custom label until repaired. Room names appear in Build, the mini map destination list and optionally on the map.
+- **Build** groups objects by structure, floors, furniture, kitchen, bath, decor and outdoors. Select an item and tap a tile. Use the pin labeled **Label** and tap a tile inside a room with walls and at least one door. Edit its name and activities there. Open doors still mark the boundary. Broken enclosures disable the custom label until repaired. Room names appear in Build, the mini map destination list and optionally on the map.
 - The notebook icon in **Scene log** opens story notes. Notes are shared with model-driven NPCs in that world. Use **Memory → Pinned facts** for a character’s private context. Each actor keeps up to 32 observations and 96 longer-lived facts. The prompt includes up to 12 recent observations and eight facts ranked by relevance and recency. Pin critical details to keep them in context. Model recall and interpretation can still vary.
+
+## Wardrobe and character behavior
+
+Open **Characters → Outfit**. The paper doll previews the equipped layers. Select one of the twelve slots to review, equip or remove a piece. Hover or focus a slot for a description on desktop. The book opens Clothing, the lock protects automatic changes and **Fill** matches available pieces to the character description. Custom garments use their slot sprite and catalog color. This preview does not change the map sprite.
+
+The model receives the names, slots and descriptions of its own outfit. It sees only other people's visible layers. Base layers stay private and an outer coat covers the upper inner layer. The **Visible** and **Covered** indicators follow the same rules. A heard voice alone reveals no clothing or position.
+
+Each NPC receives its own attitude toward each visible person and identified speaker. Friendship informs warmth, trust informs disclosure, respect informs whose advice carries weight, attraction influences interest, fear influences personal space, resentment influences conflict and familiarity informs shared references. Opposing feelings can coexist. These are cues for the model. Local mode uses simpler scripted responses.
+
+## Global catalog
+
+- In **Catalog → Perks**, **Status effects** or **Actions**, create or edit an entry, switch on **Global** and save it. A Global badge identifies shared entries. Existing and new games load the shared definition in this browser profile. Reopen a game to see changes made in another tab.
+- **Global by default** preselects sharing for new entries in those three catalogs. The default starts off. You can override it per entry, including when saving an AI draft. Clothing stays local.
+- Changing a global definition affects all worlds that use it. Per-character assignments, tiers, timers and active interactions stay with their story. Switching sharing off keeps a local entry where edited. Other saves restore their own definitions, retaining a local copy for an assigned perk or effect where needed. A separate local entry with a matching name takes precedence. No save files need to be reset.
 
 ## Shared spaces
 
@@ -93,6 +107,8 @@ The vChat adapters were ported for OpenRouter, NanoGPT, OpenAI, Gemini, Groq, Mi
 The default budget is one generated NPC response per turn. The addressed NPC gets priority. Remaining characters can keep moving and acting locally. Auto-fill buttons can make additional calls. Status suggestions are checked every three local turns by default, and setting zero disables new automatic effects. A provider may charge for usage. Model calls transmit the relevant character profile, visible scene, memories and notes. AI Horde jobs may be processed by third-party workers. Never include sensitive personal information. Stop cancels an uncommitted turn. Failed generation falls back to local behavior.
 
 ### Prompt and generation controls
+
+**Settings → Prompts → Reply length** offers **Brief** (20–45 words), **Detailed** (55–100, default) and **Immersive** (100–170). The ranges guide engaged replies. Model behavior and output limits still apply. Uninvolved NPCs can stay silent. Replies can alternate gestures and dialogue in order, such as `*She checks the clasp.* “Where did you find this?” *She turns it over.*` The engine handles movement and contact separately. Older act/say responses are supported too.
 
 Under **Settings → Prompts**, edit the system message and raw input template. Keep one `{{scene}}` placeholder and the structured action contract. **Use compact system** loads a shorter alternative for limited context windows. **Restore defaults** resets both editors. Save to apply changes. **Preview** assembles a selected NPC's request from the current form and snapshot without calling a provider. **Last sent** shows the last NPC request body for this save during the current page session. It excludes connection headers but may include private memories and notes.
 

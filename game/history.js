@@ -3,6 +3,13 @@
 function snapshot({catalog,options,notes,...world}){
   return JSON.stringify(world);
 }
+// A different save may have withdrawn a global entry while this tab was
+// closed. Do not restore an old frame that points to an unavailable definition.
+function compatible(frame,catalog){
+  const {people}=JSON.parse(frame.data);
+  return Object.values(people).every(a=>['perks','effects'].every(kind=>
+    a[kind].every(item=>Object.hasOwn(catalog[kind],item.id))));
+}
 export class Timeline {
   constructor(state,store,slot=state.world){
     this.store=store;
@@ -12,7 +19,10 @@ export class Timeline {
     try{
       const saved=JSON.parse(store?.getItem(this.key));
       if(saved?.frames?.[saved.at]?.data===this.frames[0].data){
-        this.frames=saved.frames;this.at=saved.at;
+        let first=saved.at,last=saved.at;
+        while(first>0&&compatible(saved.frames[first-1],state.catalog))first--;
+        while(last+1<saved.frames.length&&compatible(saved.frames[last+1],state.catalog))last++;
+        this.frames=saved.frames.slice(first,last+1);this.at=saved.at-first;
       }
     }catch{/* A full or unavailable store never blocks play. */}
   }

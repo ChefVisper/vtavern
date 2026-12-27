@@ -1,4 +1,4 @@
-import {rememberAction,namedAction,temporaryAction} from './actions.js';
+import {cleanAction,rememberAction,namedAction,temporaryAction} from './actions.js';
 import {inReach,session,partner,activityCue,startActivity,endActivity,failedActivity,reconcile,progress,localActivity,interruption,endsActivity} from './interactions.js';
 import {zones,zoneAt,invitation,matchRoom} from './rooms.js';
 import {chance} from './hearing.js';
@@ -6,7 +6,7 @@ import {walkable,pathTo,route,roomPath,swapStep,interactionPath} from './navigat
 import {interact} from './objects.js';
 export {walkable,pathTo,route} from './navigation.js';
 import {seats} from './house.js';
-import {parseLine,remember,shiftBond} from './roleplay.js';
+import {parseLine,remember,shiftBond,modelReply} from './roleplay.js';
 import {SIZE,nodes,objects,playerOf,local,tile,paint,inBounds,dirs,distance,occupant,record,perceives,relation} from './world.js';
 
 export function range(a){
@@ -46,7 +46,7 @@ export function perform(s,a,plan,budget=range(a)){
     if(!b||!plan.label)return false;
     const definition=resuming&&plan.definition?plan.definition:
       rememberAction(s,plan.definition||namedAction(s,plan.label)||temporaryAction(plan.label));
-    plan={...plan,definition,label:definition.name};
+    plan={...plan,definition:cleanAction(definition),label:definition.name};
   }
   if(action==='interact'&&session(s,a)){
     if(partner(s,a)===b&&session(s,a).name===plan.label)return true;
@@ -171,13 +171,24 @@ function scripted(s,a,addressed,message,speaker=playerOf(s)){
   const p=speaker, t=s.rounds[s.node],is=k=>a.perks.some(v=>v.id===k);
   if(addressed){
     const action=parseIntent(message);
+    const [friendship,trust,,,fear,resentment]=relation(a,p.id);
+    const guarded=fear>=65||resentment>=70;
     if(/sacinda|in your hair/.test(fold(message))){
-      return {action:'approach',target:p.id,act:'touches a lock of hair.',say:'Where? Can you get it?'};
+      if(guarded)return {action:'wait',target:p.id,act:'holds up a hand.',say:'Just tell me which side. I can get it myself.',after:'checks a strand between two fingers.'};
+      return {action:'approach',target:p.id,act:'brushes the ends of a loose strand between two fingers.',
+        say:trust>=65?'Is it caught in the back? Here, can you get it for me?':'Which side? I can’t see a thing from this angle.',
+        after:'turns a little to offer a better view.'};
     }
     const replies={away:'All right. I’ll give you some room.',hug:'Come here, then.',exit:'I’ll get the door.',sit:'I could use a rest.',eat:'Let’s find a table.',stand:'I’m up.',approach:'On my way.'};
     const line=action?replies[action]:is('hot')?'Make it quick. I’ve got my hands full.':is('quiet')?'I’m listening.':
       is('flowers')?'Did you smell the lilacs outside?':is('gambler')?'Fancy a game of dice?':is('kind')?'Need a hand?':'Yes?';
-    return {say:s.retry%2?(action?'Okay, give me a moment.':'Tell me a bit more.'):line,target:p.id,action:action||(perceives(s,a,p)&&distance(a,p)>4?'approach':'wait')};
+    const gestures=['pauses to listen.', 'tilts a little toward the sound.', 'takes a moment before answering.'];
+    if(a.gear.neck==='charm')gestures.unshift('turns the moon pendant over between two fingers.');
+    if(a.gear.head==='cap')gestures.push('adjusts the brim of the felt hat.');
+    const say=!action&&guarded?'Go on. I’m listening from here.':
+      !action&&friendship>=70&&trust>=70?'I was hoping to hear from you. Tell me what happened.':line;
+    return {act:gestures[(t-1)%gestures.length],say:s.retry%2?(action?'Okay, give me a moment.':'Tell me a bit more.'):say,
+      target:p.id,action:action||(!guarded&&perceives(s,a,p)&&distance(a,p)>4?'approach':'wait')};
   }
   if(a.plan)return a.plan;
   const scenes=s.world==='home'?{
@@ -454,16 +465,22 @@ export async function advance(s,input={},model){
     }
     d ||= scripted(s,a,!!(line?.speech||requested||/in your hair|sacinda/.test(fold(message))),message,speaker);
     if(d===a.plan){pursue(s,a,t);continue}
-    if(d.act)record(s,a,d.act,'act',d.target);
+    // All narrative fragments happen at the current tile. Only the validated
+    // intent below may change position, create an activity or touch an object.
+    const parts=d.parts?.length?[...d.parts]:modelReply(d).parts;
+    if(d.say&&!parts.some(o=>o.kind==='say'))parts.push({kind:'say',text:d.say});
+    const listener=s.people[d.target];
+    let heard=false;
+    for(const part of parts){
+      const audience=record(s,a,part.text,part.kind,d.target);
+      if(part.kind==='say'&&audience.has(d.target))heard=true;
+    }
+    if(heard&&listener&&listener!==a&&!listener.locked['bond:'+a.id]){
+      const r=relation(listener,a.id).slice();
+      r[6]=Math.min(100,r[6]+1);listener.relations[a.id]=r;
+    }
     if(d.remember)remember(a,d.remember,s.turn);
     if(d.relationship)shiftBond(s,a,d.relationship);
-    if(d.say){
-      const audience=record(s,a,d.say,'say',d.target);
-      const target=s.people[d.target];
-      if(target&&target!==a&&!target.locked['bond:'+a.id]&&audience.has(target.id)){
-        const r=relation(target,a.id).slice();r[6]=Math.min(100,r[6]+1);target.relations[a.id]=r;
-      }
-    }
     if(d.mood)a.mood=d.mood;
     if(d.goal&&d.action==='wait'&&!a.task)a.goal=d.goal;
     if(check&&!a.locked.effects&&d.effect&&!a.effects.some(e=>e.id===d.effect)){

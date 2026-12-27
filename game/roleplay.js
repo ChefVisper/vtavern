@@ -43,3 +43,33 @@ export function shiftBond(s,a,change){
   if(applied)a.relations[other.id]=values;
   return applied;
 }
+// Models can mix visible actions and spoken lines in a single reply. The
+// resulting fragments are observations, never player movement commands.
+export function modelReply(v){
+  const clean=value=>typeof value==='string'?value.trim().slice(0,3000):'';
+  const parts=[];
+  function append(kind,value){
+    const text=clean(value).replace(kind==='say'?/^["“]|["”]$/g:/^\*|\*$/g,'').trim();
+    if(text&&parts.length<10)parts.push({kind,text});
+  }
+  function mixed(raw){
+    const quoted=/["“][^"”]+["”]/.test(raw);
+    if(quoted){
+      for(const part of parseLine(raw))append(part.kind,part.text);
+    }else{
+      // Accept unquoted speech between star-delimited gestures too.
+      for(const chunk of raw.split(/(\*[^*]+\*)/u))append(chunk.startsWith('*')?'act':'say',chunk);
+    }
+  }
+  if(clean(v.reply))mixed(clean(v.reply));
+  else{
+    // Older presets may still return act/say and an optional trailing action.
+    append('act',v.act);
+    const speech=clean(v.say);
+    if(/\*[^*]+\*/.test(speech))mixed(speech);
+    else append('say',speech);
+    append('act',v.after);
+  }
+  const join=kind=>parts.filter(o=>o.kind===kind).map(o=>o.text).join(' ');
+  return {parts,say:join('say'),act:join('act')};
+}

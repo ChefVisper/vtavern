@@ -780,3 +780,149 @@ test('a matching custom action stays in a small model context with a large catal
   assert.equal(scene.actionCatalog.length,108);
   assert.ok(reduced.tokens+reduced.output<=reduced.limit);
 });
+import {modelReply} from '../game/roleplay.js';
+import {rules,compactRules} from '../game/prompt.js';
+test('shared catalog travels across new and existing saves without carrying people or timers',()=>{
+  const store=new BrowserStore(),archive=new Archive(store);
+  const original=archive.start('home','Home again'),guest=archive.start('inn','A quiet drink');
+  const s=original.state,registry=archive.shared;
+  const prior=store.getItem('vtavern:hearth:1');
+  registry.set(s,'perks','handy',{...s.catalog.perks.kind,name:'Handy'},true);
+  registry.set(s,'effects','mud',{...s.catalog.effects.wet,name:'Muddy'},true);
+  registry.set(s,'actions','knit',{...s.catalog.actions.thumb,name:'Knitting',aliases:'knit with'},true);
+  s.people.alice.perks.push({id:'handy',tier:1,mode:'Active'});
+  addEffect(s,s.people.alice,'mud',9);
+  archive.save(original.slot,s);
+  assert.equal(store.getItem('vtavern:hearth:1'),prior);
+  const foreign=archive.load(guest.slot.id).state;
+  assert.equal(foreign.catalog.perks.handy.global,true);
+  assert.equal(foreign.catalog.effects.mud.global,true);
+  assert.equal(matchAction(foreign,'I knit with Katie').name,'Knitting');
+  assert.ok(!foreign.people.alice.perks.some(p=>p.id==='handy'));
+  assert.ok(!foreign.people.alice.effects.some(e=>e.id==='mud'));
+  const newId=archive.create('An island','blank');
+  assert.ok(archive.design(newId).catalog.actions.knit.global);
+  const future=archive.start(newId,'Rain');
+  assert.equal(future.state.catalog.effects.mud.name,'Muddy');
+  registry.set(foreign,'perks','handy',{...foreign.catalog.perks.handy,desc:'Builds things.'},true);
+  assert.equal(archive.load(original.slot.id).state.catalog.perks.handy.desc,'Builds things.');
+  assert.throws(()=>registry.set(foreign,'clothes','cap',foreign.catalog.clothes.cap,true));
+  assert.throws(()=>registry.set(foreign,'actions','new',{name:'knitting'},true));
+  assert.equal(archive.load(original.slot.id).state.people.alice.effects.find(e=>e.id==='mud').left,9);
+});
+test('unsharing restores shadowed locals, keeps assigned copies usable and removes unused imports',()=>{
+  const archive=new Archive(new BrowserStore());
+  const source=archive.start('home','First'),second=archive.start('inn','Second'),third=archive.start('inn','Third');
+  second.state.catalog.perks.kind.desc='A local kindness.';
+  archive.save(second.slot,second.state);
+  const shared=archive.shared;
+  const kind={...source.state.catalog.perks.kind,desc:'A global kindness.'};
+  const effect={...source.state.catalog.effects.wet,name:'Grassy'};
+  shared.set(source.state,'perks','kind',kind,true);
+  shared.set(source.state,'effects','grass',effect,true);
+  const imported=archive.load(second.slot.id).state;
+  assert.equal(imported.catalog.perks.kind.desc,kind.desc);
+  addEffect(imported,imported.people.alice,'grass',8);
+  archive.save(second.slot,imported);
+  const unused=archive.load(third.slot.id);archive.save(unused.slot,unused.state);
+  shared.set(source.state,'perks','kind',kind,false);
+  shared.set(source.state,'effects','grass',effect,false);
+  assert.equal(source.state.catalog.effects.grass.name,'Grassy');
+  const restored=archive.load(second.slot.id).state;
+  assert.equal(restored.catalog.perks.kind.desc,'A local kindness.');
+  assert.equal(restored.catalog.effects.grass.name,'Grassy');
+  assert.ok(!restored.catalog.effects.grass.global);
+  assert.equal(restored.people.alice.effects.at(-1).left,8);
+  assert.ok(!archive.load(third.slot.id).state.catalog.effects.grass);
+  assert.doesNotThrow(()=>perception(restored,restored.people.alice,true,true));
+});
+test('shared catalog rejects a failed write without changing the active save',()=>{
+  const store=new BrowserStore(),archive=new Archive(store),s=newWorld();
+  store.setItem=()=>{throw Error('Full')};
+  assert.throws(()=>archive.shared.set(s,'actions','new',{...s.catalog.actions.wave,name:'Hello'},true),/Full/);
+  assert.ok(!s.catalog.actions.new);
+});
+test('model sees directional social cues and garment descriptions without covered items or reciprocal knowledge',()=>{
+  const {s,p,alice}=meadow(2);
+  p.relations.alice=[42,55,78,43,28,12,99];
+  alice.relations.p=[93,12,82,25,91,6,80];
+  p.gear.coat='jacket';
+  s.catalog.clothes.shirt.desc='A hidden blue patch.';
+  s.catalog.clothes.briefs.desc='A concealed secret.';
+  const v=perception(s,alice,true,false),other=v.nearby[0];
+  assert.equal(other.attitude.Trust,12);assert.equal(other.attitude.Friendship,93);
+  assert.match(other.disposition,/check claims/);assert.match(other.disposition,/warm/);
+  assert.match(other.disposition,/exit/);
+  assert.equal(other.clothing.coat.detail,'Waxed canvas.');
+  assert.deepEqual(Object.keys(other.clothing).sort(),['belt','coat','feet','legs']);
+  assert.equal(v.self.outfit.underwear.detail,'A concealed secret.');
+  delete p.gear.coat;
+  assert.equal(perception(s,alice,true,false).nearby[0].clothing.body.detail,'A hidden blue patch.');
+  s.options.hearing='all';paint(s,p.x+1,p.y,'wall');
+  act(s,{say:'Anyone there?',target:'alice'});
+  const hidden=perception(s,alice,true,false);
+  assert.equal(hidden.nearby.length,0);
+  assert.equal(hidden.heard[0].attitude.Fear,91);
+  assert.equal(hidden.heard[0].clothing,undefined);assert.equal(hidden.heard[0].x,undefined);
+});
+test('a full reply preserves gesture and dialogue order, movement and one familiarity increase',async t=>{
+  const {s,p,alice}=meadow(4);
+  const before=relation(p,'alice')[6];
+  const speech='I had a plan for this evening, but I could be persuaded to change it. '.repeat(5).trim();
+  const reply='*She taps the silver chain.* “'+speech+'” *She turns the pendant over.* "What did you have in mind?"';
+  let payload;
+  t.mock.method(globalThis,'fetch',async(_,init)=>{
+    payload=JSON.parse(JSON.parse(init.body).messages[1].content);
+    return Response.json({choices:[{message:{content:JSON.stringify({reply,action:'approach',target:'p'})}}]});
+  });
+  const model=(state,a,asked,check)=>choose({url:'https://example.invalid'},state,a,asked,check,new AbortController().signal);
+  await advance(s,{say:'Any plans?',target:'alice'},model);
+  assert.match(payload.replyStyle,/Detailed/);
+  const log=s.log.filter(e=>e.from==='alice');
+  assert.deepEqual(log.map(e=>e.kind),['act','say','act','say','act']);
+  assert.equal(log[1].text,speech);assert.equal(log.at(-1).text,'steps closer.');
+  assert.deepEqual(p.memory.filter(e=>e.from==='alice').map(e=>e.text),log.map(e=>e.text));
+  assert.equal(relation(p,'alice')[6],before+1);
+  assert.equal(distance(alice,p),1);
+  assert.equal(modelReply({act:'*Turns.*',say:'"Yes."',after:'*Waits.*'}).parts.length,3);
+  assert.equal(modelReply({say:'*Turns.* Yes. *Waits.*'}).say,'Yes.');
+  assert.equal(modelReply({reply:'*She keeps listening.*'}).say,'');
+  assert.equal(modelReply({reply:'Hello.'}).act,'');
+});
+test('only spoken fragments reach people hearing an exchange through a wall',async t=>{
+  const {s,p,alice}=meadow(2);
+  alice.memory=[];paint(s,p.x+1,p.y,'wall');s.options.hearing='all';
+  const value={action:'wait',target:'p',reply:'*She lifts a finger.* “Give me a minute.” *She opens her hand.*'};
+  t.mock.method(globalThis,'fetch',async()=>Response.json({choices:[{message:{content:JSON.stringify(value)}}]}));
+  await advance(s,{say:'Alice?',target:'alice'},(state,a,asked,check)=>choose({url:'https://example.invalid'},state,a,asked,check,new AbortController().signal));
+  assert.deepEqual(alice.memory.filter(e=>e.from==='alice').map(e=>e.kind),['act','say','act']);
+  assert.deepEqual(p.memory.filter(e=>e.from==='alice').map(e=>e.text),['Give me a minute.']);
+  assert.deepEqual(s.log.filter(e=>e.from==='alice').map(e=>e.kind),['say']);
+});
+test('both prompts and length presets preserve active conversation context',()=>{
+  const {s,alice}=meadow(3);
+  for(const system of [rules,compactRules]){
+    assert.match(system,/replyStyle/);assert.match(system,/outfit/);
+    const data=perception(s,alice,true,false);
+    for(const [replyStyle,label] of [['brief','Brief'],['detailed','Detailed'],['immersive','Immersive']]){
+      const c={provider:'openrouter',effort:'medium',generation:{systemPrompt:system,replyStyle}};
+      const result=prepare(c,'',data,true);
+      assert.ok(result.view.replyStyle.startsWith(label));assert.ok(result.view.nearby[0].clothing.body);
+      assert.equal(result.view.nearby[0].attitude.Trust,25);
+      assert.ok(result.tokens+result.output<=result.limit);
+    }
+  }
+});
+
+test('history cannot restore a dangling effect after another story withdraws it',()=>{
+  const store=new BrowserStore(),archive=new Archive(store),a=archive.start('home','A');
+  const def={...a.state.catalog.effects.wet,name:'Rain'};
+  archive.shared.set(a.state,'effects','rain',def,true);
+  const b=archive.start('inn','B'),timeline=new Timeline(b.state,store,b.slot.id);
+  addEffect(b.state,b.state.people.alice,'rain',1);timeline.save(b.state);
+  b.state.people.alice.effects=[];timeline.save(b.state);
+  archive.save(b.slot,b.state);archive.shared.set(a.state,'effects','rain',def,false);
+  const loaded=archive.load(b.slot.id).state;
+  assert.equal(loaded.catalog.effects.rain,undefined);
+  assert.equal(new Timeline(loaded,store,b.slot.id).at,0);
+});
