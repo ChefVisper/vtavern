@@ -1,4 +1,4 @@
-import {rules} from './prompt.js';
+import {rules,actionRequirement} from './prompt.js';
 
 export const sceneTemplate='{{scene}}';
 export const replyStyles={
@@ -124,7 +124,7 @@ function fit(system,template,data,budget){
 }
 export function prepare(c,system,data,roleplay=false){
   const k=c.provider,opts=optionsFrom(c.generation||{});
-  if(roleplay)system=opts.systemPrompt||rules;
+  if(roleplay)system=(opts.systemPrompt||rules)+'\n\n'+actionRequirement;
   const thinking=['openrouter','nano'].includes(k)&&['low','medium','high'].includes(c.effort);
   const limit=opts.context??(thinking?({low:8192,medium:12288,high:16384})[c.effort]:8192);
   const output=opts.maxTokens??(thinking?{low:1800,medium:3200,high:5200}[c.effort]:k==='horde'?440:k==='kobold'?560:620);

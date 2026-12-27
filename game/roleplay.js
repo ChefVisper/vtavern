@@ -66,7 +66,9 @@ export function modelReply(v){
   const narrative=value=>{
     for(const part of parseLine(clean(value)))append(part.kind,part.text);
   };
-  narrative(clean(v.beat)||clean(v.act));
+  // Some adapters keep the physical prose under a legacy field name.
+  const beat=clean(v.beat)||clean(v.act)||clean(v.narration)||clean(v.behavior);
+  if(beat&&beat!==clean(v.reply))narrative(beat);
   append('sound',clean(v.sound).replace(/^\*|\*$/g,''));
   if(clean(v.reply))narrative(v.reply);
   else{
@@ -77,4 +79,36 @@ export function modelReply(v){
   narrative(v.after);
   const join=kind=>parts.filter(o=>o.kind===kind).map(o=>o.text).join(' ');
   return {parts,say:join('say'),act:join('act')};
+}
+
+// An empty quote, a stray period and a speaker label are not narration.
+export function hasNarration(part){
+  if(part.kind!=='act')return false;
+  const text=part.text.trim();
+  return !text.endsWith(':')&&/\p{L}/u.test(text)&&!/^(?:none|null|n\/a|wait|action|beat|silence)[.!]?$/i.test(text);
+}
+
+// Last resort for models that return only dialogue or cues. Keep the
+// character on their tile, without inventing props, contact or a decision.
+export function physicalBeat(a,subject,turn,action){
+  const poses=a.lying?[
+    'shifts slightly, settling onto one shoulder.',
+    'rests one hand against the other.',
+    'draws one elbow closer to the body.'
+  ]:a.seated?[
+    'leans forward, forearms resting on both knees.',
+    'settles back in the seat.',
+    'shifts in the seat and straightens up.'
+  ]:[
+    'shifts weight from one foot to the other.',
+    'loosens a shoulder with a small roll.',
+    'folds both hands together for a moment.',
+    'straightens up and takes a slow breath.',
+    'rubs a thumb across the opposite palm.'
+  ];
+  if(!a.lying&&!a.seated&&action==='approach')poses.unshift('leans forward, ready to step closer.');
+  const start=(turn+a.look)%poses.length;
+  const choices=poses.slice(start).concat(poses.slice(0,start));
+  const phrase=choices.find(t=>!a.memory.slice(-10).some(e=>e.from===a.id&&e.text.endsWith(t)))||choices[0];
+  return subject+' '+(subject==='You'?phrase.replace(/^(\w+)s\b/,'$1'):phrase);
 }

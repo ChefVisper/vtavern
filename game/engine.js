@@ -1,5 +1,5 @@
 import {queuePart} from './journal.js';
-import {identity,mainId,tick,turnTo} from './scene.js';
+import {identity,mainId,tick,turnTo,inView} from './scene.js';
 import {cleanAction,rememberAction,namedAction,temporaryAction} from './actions.js';
 import {inReach,session,partner,activityCue,startActivity,endActivity,failedActivity,reconcile,progress,interruption,endsActivity} from './interactions.js';
 import {zones,invitation,matchRoom} from './rooms.js';
@@ -8,7 +8,7 @@ import {walkable,pathTo,route,roomPath,swapStep,interactionPath} from './navigat
 import {interact} from './objects.js';
 export {walkable,pathTo,route} from './navigation.js';
 import {seats} from './house.js';
-import {parseLine,remember,shiftBond,modelReply} from './roleplay.js';
+import {parseLine,remember,shiftBond,modelReply,hasNarration,physicalBeat} from './roleplay.js';
 import {SIZE,nodes,objects,playerOf,local,tile,paint,inBounds,dirs,distance,occupant,record,perceives,relation} from './world.js';
 
 export function range(a){
@@ -322,6 +322,27 @@ function pursue(s,a,t){
     }
   }else if(ok&&!a.plan)finishTask(s,a,t);
 }
+// Inspect the delivered fragments after visibility, hearing and real world
+// actions have resolved. Never re-roll hearing or replay a model command.
+function finishReply(s,a,batch,action){
+  const delivered=s.log.filter(e=>e.id>=batch&&e.from===a.id);
+  if(!delivered.length||delivered.some(hasNarration))return;
+  const first=delivered[0],subject=mainId(s)===a.id?'You':identity(s,a);
+  const player=playerOf(s);
+  if(perceives(s,player,a,12)&&inView(player,a)&&!player.effects.some(e=>e.id==='sleep')){
+    record(s,a,physicalBeat(a,subject,s.turn,action),'act',first.to);
+    return;
+  }
+  // The player heard something but could not see the actor. Describe
+  // only what reached the player, without exposing the hidden gesture.
+  const speech=delivered.find(e=>e.kind==='say');
+  const text=speech?subject+(subject==='You'?' speak':' speaks')+
+    (/\?$/u.test(speech.text)?' with a slight rise in pitch.':' from out of sight.'):
+    'The sound fades before its source comes into view.';
+  const entry={...first,id:++s.sequence,kind:'act',text};
+  s.log.push(entry);
+  if(s.log.length>180)s.log.shift();
+}
 export async function advance(s,input={},model){
   if(typeof model!=='function')throw Error('AI connection required. Open Settings.');
   if(input.action||input.text||input.say)act(s,input);
@@ -418,6 +439,7 @@ export async function advance(s,input={},model){
       if(d.goal)a.goal=d.goal;
       perform(s,a,d,remaining(a));
     }
+    finishReply(s,a,batch,d.action);
     for(let i=s.log.length-1;i>=0&&s.log[i].id>=batch;i--)s.log[i].batch=batch;
   }
   for(const a of [p,...cast]){

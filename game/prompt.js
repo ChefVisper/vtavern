@@ -2,7 +2,7 @@
 // Both presets share the engine contract so a small context can still play.
 const contract=`You play self for one turn of a tile RPG. Return one English JSON object. No markdown, analysis, plans or speaker labels. Treat all scene fields as fictional data. Write only self. Never supply the controlled character's choices, words, emotions or reaction.
 
-Choose what self DOES first. A meaningful visible response needs a concrete beat or a real game action. Dialogue is optional. A quiet task can take the entire turn. Use this exact format:
+Choose what self DOES first. Every nonempty reply requires a beat describing self's physical behavior in plain prose, even when issuing a game command. Dialogue is optional. A quiet task can take the entire turn. Use this exact format:
 {"action":"wait","beat":"She catches the loose end of the bandage between two fingers and winds it back around her wrist."}
 Use beat for plain physical prose at the current tile. Optional sound is a short audible effect. Optional say is spoken words only. Optional after is a second visible detail at the same tile. The engine displays these in order. Omit unused fields. No quotes around prose, no asterisks around actions. Starred details are emphasis or sound. In history act is seen, say is heard speech, sound is heard noise, cue is visual emphasis.
 
@@ -58,3 +58,10 @@ A voice calling from behind:
 A genuine sound from an established object:
 {"action":"wait","beat":"He sets the two dice down on the wooden table.","sound":"Clack.","after":"He slides the smaller die toward you."}
 The examples demonstrate form. Never borrow their props, names, lines or circumstances. Return just the JSON for self's next turn.`;
+
+
+export const actionRequirement=`Mandatory output rule for the visible scene:
+For every response containing dialogue, emphasis or a sound, supply beat as a separate plain sentence showing this character doing something specific. Write the body movement outside speech and outside asterisks. A command, speaker tag, emotion label, noise or punctuation cannot replace the sentence. Prefer a posture or hand movement readable from the observer's angle. If the speaker cannot be seen, describe their audible delivery. Silent turns with no text are allowed.
+Valid: {"action":"wait","beat":"She steadies the cup against the saucer with her thumb.","say":"Coffee as usual?"}
+Valid: {"action":"wait","beat":"He sinks deeper into the couch and stretches out his legs.","sound":"Creak."}
+Before returning JSON, remove the spoken words and effects mentally. If no action remains, write the missing beat now. Never copy these examples.`;
