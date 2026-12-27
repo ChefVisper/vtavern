@@ -8,8 +8,7 @@
 .editLog{flex-shrink:0;margin-left:auto;background:transparent;color:var(--muted);min-height:32px;min-width:32px}
 .ambient .editLog{margin-top:-6px}
 .line>div,.ambient>span{min-width:0;overflow-wrap:anywhere}
-#panel .logPart label{flex:1;min-width:0}
-#panel .logPart .row{align-items:flex-end}
+#panel [name=messageText]{line-height:1.6;min-height:150px;resize:vertical}
 .sceneTools,.presets{display:flex;flex-wrap:wrap;gap:7px;margin:13px 0}
 .sceneTools button,.presets button{flex:1;gap:6px;font-size:13px;padding:8px 9px;min-height:40px}
 .sceneTools button:nth-child(2){color:var(--gold)}

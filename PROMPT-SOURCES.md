@@ -44,3 +44,13 @@ The scene payload separates worldContext from each named characterDescription. T
 A speaker can be heard outside the field of view. Observers who see someone's back receive no matching facial gesture in their event history. This filter uses common English and Turkish expressions. Describing a gesture separately from speech improves the distinction. A spoken claim about a smile can still be heard.
 
 Only the engine resolves tiles, collision and object verbs. A failed model request leaves the draft simulation uncommitted. The prompt inspector can show exactly what the actor received, including the effects of context trimming.
+
+## Version 0.8 · Master Prompt
+
+Reviewed the JSON presets as reference data only. The shipped prompt was written for the vTavern command schema. No external extensions, macros or preset files run in the game.
+
+- [Freaky Frankenstein 5.8 COMPLETE](https://github.com/vanta-jack/silly-assistant/blob/09699019c3b083686a8c0950e62e99444038f71a/ff-5.8/docs/references/Freaky%20Frankenstein%205.8%20COMPLETE.json) by dptgreg, via a community archive. Its modules separate perceived events, autonomous goals, physical detail and speech. vTavern passes only the actor’s observations and marks the difference between a bystander and an addressee.
+- [Megumin Suite V11 Universal](https://github.com/Arif-salah/Megumin-Suite/blob/main/Presets/Megumin%20Suite%20V11%20Universal.json) by Arif-salah. Its scene, history, notebook and current-turn slots informed the separation of persistent facts from immediate instructions. The game fills its own fields directly.
+- [Writer’s Block Unlimited V5](https://github.com/deiomo/Writer-s-Block-Unlimited/blob/main/WBU%20V5%20Github%20%281%29.json) by deiomo. Its separate pacing, dialogue density and tone options inspired using response length for the whole scene, including silent action.
+
+The new output contract separates a visible beat, optional sound, optional speech and physical follow-through from the actual simulation command. Unquoted prose in a mixed reply is narration, even when the entire response contains no speech. The editor and composer use the same markup. Editing keeps the original audience for each observed channel and never repeats a movement command.

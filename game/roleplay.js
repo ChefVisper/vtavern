@@ -1,20 +1,31 @@
 import {dimensions,relation,perceives} from './world.js';
 
-// Never render input as markup. Asterisks are optional emphasis for actions.
+// Only dialogue reaches the speech channel. A starred sound can be heard,
+// while a highlighted detail stays visual and never issues movement orders.
+export const audible=kind=>kind==='say'||kind==='sound';
+export function cueKind(text){
+  const sound=/\b(?:sounds?|noise|clicks?|clacks?|clinks?|clangs?|thuds?|knocks?|taps?|bangs?|rustl\w*|footsteps?|swish|whoosh|sigh\w*|snap\w*|crash\w*|smash\w*|creak\w*|whistl\w*|whispers?|rings?|rattl\w*|gasps?|cough\w*|laugh\w*|chuckl\w*|drip\w*|splash\w*|hiss\w*|tick\w*|squeak\w*|rumbl\w*|boom|bam|crack\w*|ding|beep|buzz\w*|patter\w*|tık|tak|pat|çat|güm)\b|ses[iı]?(\s|$)|çıt|gürült|tıkırt|fısılt|vızılt|gıcır|şangır|kahkaha|öksür|hışırt|çınla|uğult|ıslık|şırılt/iu;
+  return sound.test(text)?'sound':'cue';
+}
 export function parseLine(text){
   const parts=[];
-  function add(kind,value){
+  const add=(kind,value)=>{
     value=value.trim();
     if(value)parts.push({kind,text:value});
-  }
-  const re=/"([^"\n]+)"|“([^”\n]+)”|\*([^*\n]+)\*/gu;
+  };
+  const re=/"([^"]+)"|“([^”]+)”|\*([^*]+)\*/gu;
   let offset=0;
   for(const m of text.matchAll(re)){
     add('act',text.slice(offset,m.index));
-    if(m[3])add('act',m[3]);else add('say',m[1]||m[2]);
+    if(m[3])add(cueKind(m[3]),m[3]);else add('say',m[1]||m[2]);
     offset=m.index+m[0].length;
   }
   add('act',text.slice(offset));return parts;
+}
+export function formatPart({kind,text}){
+  if(kind==='say')return '“'+text+'”';
+  if(kind==='sound'||kind==='cue')return '*'+text+'*';
+  return text;
 }
 export function remember(a,text,turn,origin={}){
   const value=String(text).trim().slice(0,220);
@@ -43,33 +54,27 @@ export function shiftBond(s,a,change){
   if(applied)a.relations[other.id]=values;
   return applied;
 }
-// Models can mix visible actions and spoken lines in a single reply. The
-// resulting fragments are observations, never player movement commands.
+// Action-first model output. Legacy mixed replies use the same grammar
+// as the composer, including silent passages without quotation marks.
 export function modelReply(v){
   const clean=value=>typeof value==='string'?value.trim().slice(0,3000):'';
   const parts=[];
-  function append(kind,value){
-    const text=clean(value).replace(kind==='say'?/^["“]|["”]$/g:/^\*|\*$/g,'').trim();
-    if(text&&parts.length<10)parts.push({kind,text});
-  }
-  function mixed(raw){
-    const quoted=/["“][^"”]+["”]/.test(raw);
-    if(quoted){
-      for(const part of parseLine(raw))append(part.kind,part.text);
-    }else{
-      // Accept unquoted speech between star-delimited gestures too.
-      for(const chunk of raw.split(/(\*[^*]+\*)/u))append(chunk.startsWith('*')?'act':'say',chunk);
-    }
-  }
-  if(clean(v.reply))mixed(clean(v.reply));
+  const append=(kind,value)=>{
+    const text=clean(value);
+    if(text&&parts.length<14)parts.push({kind,text});
+  };
+  const narrative=value=>{
+    for(const part of parseLine(clean(value)))append(part.kind,part.text);
+  };
+  narrative(clean(v.beat)||clean(v.act));
+  append('sound',clean(v.sound).replace(/^\*|\*$/g,''));
+  if(clean(v.reply))narrative(v.reply);
   else{
-    // Older presets may still return act/say and an optional trailing action.
-    append('act',v.act);
     const speech=clean(v.say);
-    if(/\*[^*]+\*/.test(speech))mixed(speech);
+    if(/["“][^"”]+["”]/.test(speech))narrative(speech);
     else append('say',speech);
-    append('act',v.after);
   }
+  narrative(v.after);
   const join=kind=>parts.filter(o=>o.kind===kind).map(o=>o.text).join(' ');
   return {parts,say:join('say'),act:join('act')};
 }

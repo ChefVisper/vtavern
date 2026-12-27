@@ -60,18 +60,32 @@ export function perception(s,a,asked,check){
   const hint=request&&matchAction(s,[request.actions,request.speech].join(' '));
   const catalog=Object.entries(s.catalog.actions).sort(([,a],[,b])=>Number(b===hint)-Number(a===hint));
   const pov=s.people[mainId(s)];
-  return {worldContext:s.worldContext||'',clock:clock(s),
+  const own=a.memory.filter(e=>e.from===a.id&&e.turn>=s.turn-2);
+  const lastWords=own.findLastIndex(e=>e.kind==='say');
+  const active=activityState(s,a);
+  // Give silent observations, unaddressed turns and replies distinct defaults.
+  const direct=!!asked&&(pending?.directed!==false||!!pending?.directive);
+  const turnFocus=request&&!direct?'You noticed this nearby. You were not singled out. Stay quiet unless personally involved.':
+    request?.speech?'Respond to what reached you. Act on the request if you agree.':
+    request?.actions?'You witnessed an action. Prefer a physical response.':
+    active?.status==='active'?'Advance the shared activity with one concrete move.':
+    a.plan?'Continue or reconsider the route quietly.':
+    'Pursue your own goal. No one needs a courtesy reply.';
+  const recentTalk=lastWords>=0&&!own.slice(lastWords+1).some(e=>e.kind==='act');
+
+  return {worldContext:s.worldContext||'',clock:clock(s),turnFocus,
+    performance:recentTalk?'Your last contribution was speech. Change something physically before speaking again.':'Show a choice in action. Silence is fine.',
     perspective:{mainCharacter:pov.id,name:identity(s,pov),pronoun:'you',controlled:s.controlled},
     self:card(s,a),place:locationName(s,a),rooms:rooms.map(r=>r.name),
     roomGuide:rooms.map(({name,description})=>({name,description})),
     controlled:s.controlled,pace:s.options.pace,tone:s.options.tone,request,possibleDestination:request?.directive?request.room:request&&invitation(s,request.speech||request.actions)?.name,
     actionCatalog:catalog.map(([id,{name,desc,duration,range}])=>({id,name,desc,duration,range})),
     currentAction:s.activities?.find(pair=>pair.ids.includes(a.id))?.definition,
-    activity:activityState(s,a),latestInstruction:request?.directive||interruption(request?.speech||''),
+    activity:active,latestInstruction:request?.directive||interruption(request?.speech||''),
     commitment:a.task,route:a.plan,variation:s.retry,direction:short(s.direction,800),
     voices,heard:heard.length?heard:undefined,
     notes:short(s.notes,1800),pinned:short(a.pins,2000),recall:recall(a).map(({text,turn})=>({text,turn})),sitting:a.seated,turn:s.turn,position:[a.x,a.y],movement:range(a),
-    directlyAddressed:asked,nearby,objects:seen,history:a.memory.slice(-12).map(({id,pov,...e})=>({...e,previousPOV:pov&&pov!==mainId(s)?pov:undefined,
+    directlyAddressed:direct,nearby,objects:seen,history:a.memory.slice(-12).map(({id,pov,...e})=>({...e,previousPOV:pov&&pov!==mainId(s)?pov:undefined,
       name:s.people[e.from]?identity(s,s.people[e.from]):e.name,text:short(e.text,1300)})),
     allowedEffects:check&&!a.locked.effects?Object.entries(s.catalog.effects).map(([id,v])=>[id,v.desc]):[]};
 }

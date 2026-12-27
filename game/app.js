@@ -1,5 +1,6 @@
 import {bearings,clock,setTime,turnTo,identity,mainId} from './scene.js';
-import {changeLine} from './journal.js';
+import {changeLine,replaceMessage} from './journal.js';
+import {formatPart} from './roleplay.js';
 import {saveConnection,forgetConnection,readConnection} from './connection.js';
 import {wardrobe,wireWardrobe,itemSprite} from './wardrobe.js';
 import {visibleSlot} from './appearance.js';
@@ -121,9 +122,12 @@ function logRows(entries,editable=false){
     turn=e.turn;
     const edit=editable?btn('editLog:'+e.parts.map(t=>t.id).join(','),icon('Pencil',14),'editLog','Edit or delete message'):'';
     const a=state.people[e.from];
-    if(!a&&e.from)return divider+'<div class="ambient">'+esc(e.parts[0].name||'Former resident')+' · '+e.parts.map(t=>esc(t.text)).join(' ')+edit+'</div>';
+    if(!a&&e.from)return divider+'<div class="ambient">'+esc(e.parts[0].name||'Former resident')+' · '+e.parts.map(t=>esc(formatPart(t))).join(' ')+edit+'</div>';
     if(!a)return divider+'<div class="ambient">'+icon('Wind',17)+'<span>'+esc(e.parts[0].text)+'</span>'+edit+'</div>';
-    const prose=e.parts.map(t=>t.kind==='act'?'<em>*'+esc(t.text)+'*</em>':'<span class="spoken">“'+esc(t.text)+'”</span>').join(' ');
+    const prose=e.parts.map(t=>{
+      const style=t.kind==='say'?'spoken':t.kind==='act'?'narration':'cue';
+      return '<span class="'+style+'">'+esc(formatPart(t))+'</span>';
+    }).join(' ');
     return divider+'<div class="line" style="--tone:'+colors[a.look]+'">'+face(a)+'<div><b>'+esc(identity(state,a))+'</b>'+prose+'</div>'+edit+'</div>';
   }).join('');
 }
@@ -376,17 +380,13 @@ function logEditor(ids){
   if(!group.length)return;
   const first=group[0];
   form('Edit message','Pencil',row('<strong>'+esc(first.name||'Scene')+'</strong><small>Turn '+first.turn+(first.time?' · '+first.time:'')+'</small>')+
-    group.map(e=>'<section class="logPart">'+row(area(({act:'Action',say:'Speech'})[e.kind]||'Scene','event'+e.id,e.text,2)+
-      btn('dropPart:'+e.id,icon('Trash2',16),'danger','Remove this part'))+'</section>').join('')+
-    sub('Changes update the log, witnesses’ memories and pending replies. Past moves stay in place. Use Undo to restore the previous text.')+
+    row(area('Message','messageText',group.map(formatPart).join(' '),7))+
+    sub('Write movement in plain text, speech in “quotes” and special details or sounds in *asterisks*. Editing keeps past moves in place.')+
     row(btn('deleteLog:'+ids,icon('Trash2',16)+' Delete message','danger')),d=>{
-      for(const e of group){
-        const text=d['event'+e.id];
-        if(text!==undefined&&!text.trim())throw Error('Write a line or remove its part.');
-      }
-      for(const e of group)if(d['event'+e.id]!==e.text)changeLine(state,e.id,d['event'+e.id]??null);
+      replaceMessage(state,group,d.messageText);
       panel.close();commit('dialogue');
     });
+  $('[name=messageText]').maxLength=Math.max(12000,group.map(formatPart).join(' ').length);
 }
 function noteTab(id){
   for(const node of panel.querySelectorAll('[data-page]')){
@@ -497,10 +497,10 @@ function generationTabs(){
     row(area('Stop sequences · one per line','stops',g.stops,2))+
     sub('Short outputs or stop sequences may cut off the JSON reply. Reasoning uses the same output allowance.')+
     row(btn('resetGeneration','Reset parameters'))+'</div>'+
-    '<div id="prompts" hidden><h3>Roleplay prompts</h3>'+
+    '<div id="prompts" hidden><h3>Master Prompt</h3>'+
     sub('Edits apply to all worlds. Keep the JSON action rules in the system prompt. Use {{scene}} once in the raw template for live character and scene data.')+
     row(select('Reply length for engaged characters','replyStyle',Object.entries(replyStyles),g.replyStyle||'detailed'))+
-    sub('Word counts are targets. Allow enough output tokens for both prose and the JSON fields.')+
+    sub('Length applies to the whole scene response. Quiet turns can be shorter. Dialogue is optional.')+
     row(area('System prompt','systemPrompt',g.systemPrompt||rules,9))+
     row(area('Raw prompt template','rawPrompt',g.rawPrompt||sceneTemplate,4))+
     row(btn('compactPrompt','Use compact system')+btn('resetPrompts',icon('RotateCcw',15)+' Restore defaults'))+
@@ -678,7 +678,6 @@ function handle(action){
     }
     case 'retryFailed':panel.close();return turn({},id==='retry');
     case 'editLog':return logEditor(id);
-    case 'dropPart':return $('#panel [name=event'+id+']').closest('section').remove();
     case 'deleteLog':return dialog('Delete message?','Trash2',sub('Remove this message from the log and the memories of its witnesses?')+
       row(btn('editLog:'+id,'Cancel')+btn('confirmLog:'+id,'Delete','danger')));
     case 'confirmLog':
@@ -691,15 +690,6 @@ function handle(action){
     case 'facing':return compass(id);
     case 'faceDir':turnTo(state.people[id],k);commit('facing');return profile(id);
 
-    case 'wrap':{
-      if(message.disabled)return;
-      const mark=id==='say'?'"':'*';
-      const start=message.selectionStart,end=message.selectionEnd;
-      if(message.value.length+2>message.maxLength)return;
-      message.setRangeText(mark+message.value.slice(start,end)+mark,start,end);
-      message.focus();message.setSelectionRange(start+1,end+1);
-      draft(message.value);return;
-    }
     case 'room':panel.close();return turn({action:'visit',room:zones(state)[+id].name});
     case 'continue':return turn({action:'continue'});
     case 'settingsTab':
@@ -734,12 +724,6 @@ function handle(action){
     case 'confirmDelete':
       if(removeActor(state,id)){panel.close();commit()}
       return;
-    case 'quick':return quickDialog();
-    case 'shortcuts':return editShortcuts();
-    case 'insert':
-      panel.close();message.setRangeText(shortcuts()[+id],message.selectionStart,message.selectionEnd,'end');
-      message.value=message.value.slice(0,message.maxLength);draft(message.value);message.focus();return;
-    case 'revise':return revise();
     case 'confirmRevise':return revise(true);
     case 'in':return view.scale(1.25);
     case 'out':return view.scale(.8);
@@ -789,8 +773,8 @@ function handle(action){
     }
     case 'fill':return autoFill(id,k);
     case 'help':return dialog('How to play','CircleHelp',
-      '<h3>Words and actions</h3>'+sub('Select someone or use their name. Put speech in double quotes. Describe actions in plain text or between asterisks. Try: *You open your arms.* “Alice, come hug me.” Or type: I walk to Alice.')+
-      '<h3>Shared actions</h3>'+sub('Try *You thumb wrestle with Alice.* Use Catalog → Actions to check duration and distance. You move into range automatically. Use End on the activity card or move apart. To interrupt a trip, say “Come back” or “Stop here” within hearing range.')+
+      '<h3>Words and actions</h3>'+sub('Select someone or use their name. Put speech in double quotes. Write movement in plain text. Mark a sound or emphasis with asterisks. You tap the door twice. *Knock, knock.* “Alice?”')+
+      '<h3>Shared actions</h3>'+sub('Try typing <em>You thumb wrestle with Alice.</em> Use Catalog → Actions to check duration and distance. You move into range automatically. Use End on the activity card or move apart. To interrupt a trip, say “Come back” or “Stop here” within hearing range.')+
       '<h3>Movement</h3>'+sub('Tap a tile or use WASD and Q/E/Z/C for diagonals. A step costs 1 AP. Chat and interactions are free. Only End turn or Space advances time. Continue resumes a longer route after AP refills. Tap a character to swap places or take control.')+
       '<h3>Worlds and turns</h3>'+sub('Use Worlds to switch saves. Pan by dragging. The mini map opens travel and room controls. Tap the clock to adjust time or open turn order. Tap a pencil to edit or delete a message. Space waits a turn. In Build, use Label inside an enclosed room with a door. Try the hearing overlay in Settings. The arrows undo and redo. Regenerate repeats the last AI turn. Ctrl+Up revises your last line. Ctrl+Enter ends the turn.')+
       '<h3>Characters</h3>'+sub('Change feelings in Mind. Lock a relationship to prevent automatic edits. Use Memory to pin lasting facts. The gear fills gaps using an extra AI request. Card sets personality and voice. Pin a main character for second-person narration, or leave it unpinned to follow Control.'));
@@ -805,20 +789,6 @@ document.addEventListener('click',e=>{
   else if(e.target.matches('#log img[data-id]'))handle('person:'+e.target.dataset.id);
 });
 $('#chat').onsubmit=e=>{e.preventDefault();if(message.value.trim())turn({text:message.value,target:target.value})};
-function shortcuts(){
-  return state.options.quick||['*I nod.*','"Come with me."','"Give me a moment."','*I look around.*'];
-}
-function quickDialog(){
-  dialog('Quick replies','MessagesSquare',sub('Insert into your draft, then edit before sending.')+
-    list(shortcuts().map((line,i)=>btn('insert:'+i,esc(line))).join(''))+
-    row(btn('shortcuts','Edit shortcuts')+btn('revise','Edit last message')));
-}
-function editShortcuts(){
-  form('Edit shortcuts','Pencil',row(area('One reply per line','quick',shortcuts().join('\n'),7)),d=>{
-    state.options.quick=d.quick.split('\n').map(t=>t.trim().slice(0,400)).filter(Boolean).slice(0,20);
-    commit();quickDialog();
-  });
-}
 function revise(confirmed=false){
   const frames=historyLog.frames;
   let i=historyLog.at;

@@ -69,7 +69,9 @@ output{width:47px;text-align:center;font-size:13px}
 .line{align-items:start;gap:12px;margin:21px 0;overflow-wrap:anywhere;line-height:1.55;font-size:14px;color:#dedee4}
 .line .avatar{width:38px;height:38px;cursor:pointer}
 .line b{font-size:14px;display:block;margin:-2px 0 3px;color:var(--tone)}
-.line em,.ambient{color:var(--muted);font-size:14px}
+.line .cue{color:var(--gold);font-style:italic}
+.line .narration,.line .spoken,.line .cue{white-space:pre-wrap}
+.ambient{color:var(--muted);font-size:14px}
 .ambient{font-style:italic;display:flex;align-items:flex-start;gap:10px;line-height:1.55;margin:17px 0}
 .ambient svg{margin-top:3px}
 .divider{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:12px;margin:18px 0}
@@ -227,7 +229,7 @@ hr{border:none;border-top:1px solid var(--line);margin:17px 0}
 }
 .target button{min-width:29px;min-height:25px;font:600 14px Georgia,serif;padding:3px 6px;color:#cbcbd1;border-radius:6px}
 #mode{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-#target{max-width:43%}
+#target{max-width:65%}
 #modelList label+label{margin-top:10px}
 /* Keep the history controls reachable beside the scene log on small screens. */
 .jhead{gap:3px;padding-inline:10px}

@@ -2,7 +2,7 @@ import {canReadGesture,clock,direction,identity,sideOf,mainId} from './scene.js'
 import {initialActions} from './actions.js';
 import {zoneAt,invalidateRooms} from './rooms.js';
 import {chance,invalidateSound} from './hearing.js';
-import {remember} from './roleplay.js';
+import {audible,remember} from './roleplay.js';
 import {furnish,houseRegion,categories} from './house.js';
 export const nodes = s => s.world==='home'?houseRegion:s.world==='blank'?[{name:s.title||'Meadow',about:'Open ground',icon:'Trees',spawn:[32,32]}]:regions;
 export const locationName = (s,a) => zoneAt(s,a)?.name||(s.world==='home'?'Garden':nodes(s)[a.node].name);
@@ -217,12 +217,12 @@ export function record(s,a,text,kind='scene',to='',random=Math.random){
   s.sequence=(s.sequence||0)+1;
   const entry={id:s.sequence,turn:s.turn,pov:mainId(s),day:now.day,time:now.time,from:a?.id||'',name:a?identity(s,a):'',text,kind,to};
   const observed=new Set();
-  const speech=kind==='say';
+  const speech=kind==='say',byEar=audible(kind);
   if(a){
-    const witnesses=speech&&s.options.hearing==='all'?Object.values(s.people):local(s);
+    const witnesses=byEar&&s.options.hearing==='all'?Object.values(s.people):local(s);
     for(const witness of witnesses){
       if(a!==witness){
-        if(speech){
+        if(byEar){
           const p=chance(s,witness,a);
           if(p<=0||p<1&&random()>=p)continue;
         }else if(!perceives(s,witness,a,12)||!canReadGesture(witness,a,text)||witness.effects.some(e=>e.id==='sleep'))continue;
@@ -230,7 +230,7 @@ export function record(s,a,text,kind='scene',to='',random=Math.random){
       observed.add(witness.id);
       if(a===playerOf(s)&&speech&&to===witness.id)remember(witness,entry.name+' said “'+text+'”',s.turn,{event:entry.id});
       const memory={...entry};
-      if(!speech&&witness!==a&&sideOf(a,witness)==='back')memory.backView=true;
+      if(!byEar&&witness!==a&&sideOf(a,witness)==='back')memory.backView=true;
       witness.memory.push(memory);if(witness.memory.length>32)witness.memory.shift();
     }
   }

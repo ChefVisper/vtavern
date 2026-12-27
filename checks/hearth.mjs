@@ -143,14 +143,14 @@ import {listModels,providers,request} from '../game/providers.js';
 import {upgrade} from '../game/saves.js';
 
 test('straight quotes, curly quotes and gestures preserve their order and speaker',async()=>{
-  const parts=parseLine('You opened your arms "Come hug me" *You smile.* “Please?”');
+  const parts=parseLine('You opened your arms "Come hug me" You smile. “Please?”');
   assert.deepEqual(parts.map(e=>e.kind),['act','say','act','say']);
   const s=newWorld();
   await advance(s,{text:'You opened your arms "Come hug me"',target:'alice'});
   const seen=s.people.alice.memory.filter(e=>e.from==='p');
   assert.deepEqual(seen.map(e=>e.kind),['act','say']);
   assert.equal(distance(s.people.alice,s.people.p),1);
-  assert.equal(parseLine('*A smile*')[0].kind,'act');
+  assert.equal(parseLine('A smile')[0].kind,'act');
 });
 test('narrated movement and an indirect hair cue both use real paths',async()=>{
   for(const text of ['"Saçında bir şey var"','“There is something in your hair.”']){
@@ -159,7 +159,7 @@ test('narrated movement and an indirect hair cue both use real paths',async()=>{
     assert.equal(distance(p,alice),1);
   }
   const s=newWorld('home');
-  await advance(s,{text:'*I walk to Alice.*',target:'alice'});
+  await advance(s,{text:'I walk to Alice.',target:'alice'});
   assert.equal(distance(s.people.p,s.people.alice),1);
 });
 test('each named room is accessible, world travel is disabled at home',()=>{
@@ -448,7 +448,7 @@ test('combined hearing map matches the strongest listener and invalidates after 
 test('mixed commands speak from the correct position before walking away',async()=>{
   const s=newWorld('home'),{p,alice}=s.people;
   Object.assign(alice,{x:45,y:37});Object.assign(p,{x:45,y:36});
-  act(s,{text:'"Hadi mutfağa gidelim." *I walk to the kitchen.*',target:'alice'});
+  act(s,{text:'"Hadi mutfağa gidelim." I walk to the kitchen.',target:'alice'});
   assert.equal(perceives(s,alice,p),false);
   assert.ok(s.pending.alice.speech.includes('mutfağa'));
   assert.equal(s.turn,1);assert.equal(remaining(p),0);
@@ -518,7 +518,7 @@ test('an unheard change does not overwrite a plan, an actor can reconsider witho
 });
 test('thumb wrestling approaches close range and lasts across reload, control and rounds',async()=>{
   let s=newWorld('home');
-  act(s,{text:'*Alice ile parmak güreşi yapıyorsun*'});
+  act(s,{text:'Alice ile parmak güreşi yapıyorsun'});
   assert.equal(distance(s.people.p,s.people.alice),1);
   assert.deepEqual(activityState(s,s.people.p),{status:'active',name:'Thumb Wrestling',with:'alice',turns:1});
   assert.equal(perception(s,s.people.alice,true,false).activity.with,'p');
@@ -541,7 +541,7 @@ test('thumb wrestling approaches close range and lasts across reload, control an
 test('approaching does not count as playing, blocked contact fails, movement ends contact immediately',async()=>{
   const s=newWorld(),{alice,p}=s.people;
   addEffect(s,p,'leg',1);
-  act(s,{text:'*I thumb wrestle with Alice.*'});
+  act(s,{text:'I thumb wrestle with Alice.'});
   assert.equal(activityState(s,p).status,'approaching');assert.equal(activityState(s,p).turns,0);
   assert.ok(!session(s,alice));
   await advance(s);act(s,{action:'continue'});
@@ -551,14 +551,14 @@ test('approaching does not count as playing, blocked contact fails, movement end
   assert.equal(activityState(s,alice).reason,'moved apart');
   const b=newWorld();Object.assign(b.people.alice,{x:31,y:33});
   for(const [dx,dy] of dirs)paint(b,32+dx,34+dy,'wall');
-  act(b,{text:'*I thumb wrestle with Alice.*'});
+  act(b,{text:'I thumb wrestle with Alice.'});
   assert.equal(activityState(b,b.people.p).status,'failed');
   assert.ok(!session(b,b.people.alice));
 });
 test('undo and retry preserve sessions, removal and travel clean them up',async()=>{
   let s=newWorld();
   const h=new Timeline(s);
-  act(s,{text:'*I thumb wrestle with Alice.*'});h.save(s,'message');
+  act(s,{text:'I thumb wrestle with Alice.'});h.save(s,'message');
   await advance(s);h.save(s,'round');
   s=h.retry(s);await advance(s);h.save(s,'retry');
   assert.equal(session(s,s.people.alice).turns,1);
@@ -576,7 +576,7 @@ test('a model can name a novel activity, maintain it and end it, with the actual
     return Response.json({choices:[{message:{content:JSON.stringify(response)}}]});
   });
   const model=(state,a,asked,check)=>choose({url:'https://example.invalid'},state,a,asked,check,new AbortController().signal);
-  await advance(s,{text:'*I weave a ribbon with Alice.*'},model);
+  await advance(s,{text:'I weave a ribbon with Alice.'},model);
   assert.equal(session(s,p).name,'Ribbon Weaving');assert.equal(distance(p,alice),1);
   response={action:'wait',say:'Over the blue strand.'};await advance(s,{},model);
   assert.equal(payload.activity.turns,2);assert.equal(payload.activity.name,'Ribbon Weaving');
@@ -587,7 +587,7 @@ test('a model can name a novel activity, maintain it and end it, with the actual
 });
 test('template editing, sampling, context reduction and exact request inspection',async t=>{
   const s=newWorld('home'),a=s.people.alice;
-  act(s,{text:'*Alice ile parmak güreşi yapıyorsun*'});
+  act(s,{text:'Alice ile parmak güreşi yapıyorsun'});
   const v=perception(s,a,true,false);
   v.history=Array.from({length:18},(_,i)=>({text:i+' '+('detail '.repeat(80))}));
   const c={provider:'openrouter',model:'mock',key:'secret-value',url:'https://example.invalid',
@@ -722,7 +722,7 @@ test('close, medium and far use disjoint inclusive Manhattan bands and respect w
 });
 test('instant actions complete once, never create a session and spend no AP within range',async()=>{
   const {s,p,alice}=meadow(3);
-  act(s,{text:'*Alice ile el sıkış*'});
+  act(s,{text:'Alice ile el sıkış'});
   assert.equal(activityState(s,p).status,'completed');
   assert.equal(activityState(s,alice).name,'Handshake');
   assert.equal(remaining(p),6);assert.ok(!session(s,p));
@@ -746,7 +746,7 @@ test('continuous actions reposition both ways and finish on leaving either edge 
 });
 test('a new chess draft stays outside the catalog until edited, saved and reused via a trigger',async()=>{
   const {s,p,alice}=meadow(2);
-  act(s,{text:'*Alice ile satranç oyna*',infer:true});
+  act(s,{text:'Alice ile satranç oyna',infer:true});
   assert.equal(s.discoveries,undefined);
   await advance(s,{},async()=>({action:'wait',accept:true,say:'Yes!'}));
   assert.equal(session(s,p).name,'Playing Chess');assert.equal(s.discoveries.length,1);
@@ -756,7 +756,7 @@ test('a new chess draft stays outside the catalog until edited, saved and reused
   saveAction(s,null,{...draft,name:'Blitz',aliases:'satranç, speed chess',range:'medium'},draft);
   assert.equal(s.discoveries.length,0);
   assert.equal(matchAction(s,'Alice ile SATRANÇ oyna').name,'Blitz');
-  act(s,{text:'*Alice ile satranç oyna*'});
+  act(s,{text:'Alice ile satranç oyna'});
   assert.equal(session(s,p).name,'Blitz');assert.ok(inReach(s,p,alice,'medium'));
   assert.throws(()=>saveAction(s,null,{...draft,duration:'forever'}));
   assert.throws(()=>saveAction(s,null,{...draft,range:'any'}));
@@ -891,7 +891,7 @@ test('a full reply preserves gesture and dialogue order, movement and one famili
   const {s,p,alice}=meadow(4);
   const before=relation(p,'alice')[6];
   const speech='I had a plan for this evening, but I could be persuaded to change it. '.repeat(5).trim();
-  const reply='*She taps the silver chain.* “'+speech+'” *She turns the pendant over.* "What did you have in mind?"';
+  const reply='She taps the silver chain. “'+speech+'” She turns the pendant over. "What did you have in mind?"';
   let payload;
   t.mock.method(globalThis,'fetch',async(_,init)=>{
     payload=JSON.parse(JSON.parse(init.body).messages[1].content);
@@ -906,15 +906,15 @@ test('a full reply preserves gesture and dialogue order, movement and one famili
   assert.deepEqual(p.memory.filter(e=>e.from==='alice').map(e=>e.text),log.map(e=>e.text));
   assert.equal(relation(p,'alice')[6],before+1);
   assert.equal(distance(alice,p),1);
-  assert.equal(modelReply({act:'*Turns.*',say:'"Yes."',after:'*Waits.*'}).parts.length,3);
-  assert.equal(modelReply({say:'*Turns.* Yes. *Waits.*'}).say,'Yes.');
-  assert.equal(modelReply({reply:'*She keeps listening.*'}).say,'');
-  assert.equal(modelReply({reply:'Hello.'}).act,'');
+  assert.equal(modelReply({act:'Turns.',say:'"Yes."',after:'Waits.'}).parts.length,3);
+  assert.equal(modelReply({beat:'Turns.',say:'Yes.',after:'Waits.'}).say,'Yes.');
+  assert.equal(modelReply({reply:'She keeps listening.'}).say,'');
+  assert.equal(modelReply({reply:'Hello.'}).act,'Hello.');
 });
 test('only spoken fragments reach people hearing an exchange through a wall',async t=>{
   const {s,p,alice}=meadow(2);
   alice.memory=[];paint(s,p.x+1,p.y,'wall');s.options.hearing='all';
-  const value={action:'wait',target:'p',reply:'*She lifts a finger.* “Give me a minute.” *She opens her hand.*'};
+  const value={action:'wait',target:'p',reply:'She lifts a finger. “Give me a minute.” She opens her hand.'};
   t.mock.method(globalThis,'fetch',async()=>Response.json({choices:[{message:{content:JSON.stringify(value)}}]}));
   await advance(s,{say:'Alice?',target:'alice'},(state,a,asked,check)=>choose({url:'https://example.invalid'},state,a,asked,check,new AbortController().signal));
   assert.deepEqual(alice.memory.filter(e=>e.from==='alice').map(e=>e.kind),['act','say','act']);
@@ -986,16 +986,16 @@ test('turning the face away hides visual expressions even from an addressed list
   const {s,p,alice}=meadow(1);
   s.options.hearing='all';
   turnTo(p,'W');turnTo(alice,'W');
-  act(s,{target:'alice',text:'*I flash an evil smile.* "Hello!" *I lift my hand.*'});
+  act(s,{target:'alice',text:'I flash an evil smile. "Hello!" I lift my hand.'});
   let v=perception(s,alice,true,false);
   assert.equal(v.nearby[0].faceVisible,false);assert.equal(v.nearby[0].sideSeen,'back');
   assert.equal(v.request.speech,'Hello!');assert.match(v.request.actions,/hand/);
   assert.doesNotMatch(JSON.stringify(v),/evil smile/);
-  act(s,{target:'alice',text:'*Kötücül bir gülümseme.*'});
+  act(s,{target:'alice',text:'Kötücül bir gülümseme.'});
   assert.doesNotMatch(JSON.stringify(perception(s,alice,true,false)),/Kötücül/);
-  turnTo(p,'E');act(s,{target:'alice',text:'*I wink.*'});
+  turnTo(p,'E');act(s,{target:'alice',text:'I wink.'});
   assert.match(s.pending.alice.actions,/wink/);
-  turnTo(alice,'E');act(s,{target:'alice',text:'*I jump high.* "Listen!"'});
+  turnTo(alice,'E');act(s,{target:'alice',text:'I jump high. "Listen!"'});
   v=perception(s,alice,true,false);
   assert.equal(v.nearby.length,0);assert.equal(v.heard[0].id,'p');
   assert.doesNotMatch(JSON.stringify(v),/jump high/);
@@ -1076,7 +1076,7 @@ test('bed interaction occupies exactly the bed, clears tired and rejects a secon
   assert.ok(perception(s,alice,false,false).nearby[0].lying);
   assert.equal(perform(s,alice,sleep),false);
   act(s,{action:'stand'});assert.equal(p.lying,false);
-  act(s,{text:'*I lie down on the bed.*'});assert.equal(p.lying,true);
+  act(s,{text:'I lie down on the bed.'});assert.equal(p.lying,true);
   act(s,{action:'walk',x:32,y:32});assert.equal(p.lying,false);assert.equal(p.facing,'W');
 });
 test('hearing controls invalidate cached maps and affect delivery including closed doors',()=>{
@@ -1120,7 +1120,7 @@ test('context pressure protects speaker identity, the clock, canon, the latest l
 });
 test('editing a witnessed back view into an expression cannot leak it through the pending queue',()=>{
   const {s,p,alice}=meadow(1);turnTo(p,'W');turnTo(alice,'W');
-  act(s,{text:'*I lift a sleeve.*',target:'alice'});
+  act(s,{text:'I lift a sleeve.',target:'alice'});
   const id=s.log.at(-1).id;assert.ok(s.pending.alice);
   changeLine(s,id,'I smile quietly.');
   assert.doesNotMatch(JSON.stringify(perception(s,alice,true,false)),/smile quietly/);

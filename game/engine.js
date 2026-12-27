@@ -219,6 +219,9 @@ export function act(s,input){
   const spoken=parts.filter(e=>e.kind==='say').map(e=>e.text).join(' ');
   const narration=parts.filter(e=>e.kind==='act').map(e=>e.text).join(' ');
   const recipient=parts.length?address(s,narration+' '+spoken,input.target):null;
+  // A nearby witness can receive a line without becoming the named addressee.
+  const directed=recipient&&(input.target===recipient.id||session(s,p)&&partner(s,p)?.id===recipient.id||
+    fold(narration+' '+spoken).includes(fold(identity(s,recipient))));
   const before=p.spent||0;
   let done=false,heard=false;
   function execute(move){
@@ -239,11 +242,12 @@ export function act(s,input){
       if(move&&(!execute(move)||p.plan||move.action==='end'))continue;
     }
     const witnesses=record(s,p,part.text,part.kind,recipient?.id);
-    if(!recipient||!witnesses.has(recipient.id))continue;
+    if(!recipient||!witnesses.has(recipient.id)||!['say','act'].includes(part.kind))continue;
     if(part.kind==='say')heard=true;
     // Delivery is captured here, not re-tested after the player moves.
     const previous=s.pending[recipient.id];
     const line=previous?.from===p.id?previous:{from:p.id,speech:'',actions:''};
+    line.directed=!!(line.directed||directed);
     queuePart(s,line,{...part,id:s.sequence});
     s.pending[recipient.id]=line;
   }
@@ -380,7 +384,6 @@ export async function advance(s,input={},model){
     // All narrative fragments happen at the current tile. Only the validated
     // intent below may change position, create an activity or touch an object.
     const parts=d.parts?.length?[...d.parts]:modelReply(d).parts;
-    if(d.say&&!parts.some(o=>o.kind==='say'))parts.push({kind:'say',text:d.say});
     const listener=s.people[d.target];
     let heard=false;
     const batch=s.sequence+1;
