@@ -1,3 +1,4 @@
+import {identity,mainId} from './scene.js';
 import {bands,actionName,namedAction,matchAction,temporaryAction} from './actions.js';
 export {actionName} from './actions.js';
 import {distance,record,perceives,tile} from './world.js';
@@ -75,7 +76,7 @@ export function startActivity(s,a,b,label,definition){
   if(current||session(s,b))return failedActivity(s,a,name,b,'already busy');
   if(def.duration==='instant'){
     for(const actor of [a,b])actor.lastActivity={status:'completed',name,with:actor===a?b.id:a.id,turns:1,turn:s.turn,range:def.range};
-    record(s,a,(a.name==='You'?'complete ':'completes ')+name+' with '+(b.name==='You'?'you':b.name)+'.','act',b.id);
+    record(s,a,(a.id===mainId(s)?'complete ':'completes ')+name+' with '+(b.id===mainId(s)?'you':identity(s,b))+'.','act',b.id);
     return true;
   }
   const pair={ids:[a.id,b.id],name,turns:1,started:s.turn,definition:{...def}};
@@ -85,7 +86,7 @@ export function startActivity(s,a,b,label,definition){
     actor.plan=null;actor.task=null;
     delete actor.lastActivity;
   }
-  record(s,a,(a.name==='You'?'start ':'starts ')+name+' with '+(b.name==='You'?'you':b.name)+'.','act',b.id);
+  record(s,a,(a.id===mainId(s)?'start ':'starts ')+name+' with '+(b.id===mainId(s)?'you':identity(s,b))+'.','act',b.id);
   return true;
 }
 export function endActivity(s,a,reason='ended by participant'){
@@ -103,7 +104,7 @@ export function endActivity(s,a,reason='ended by participant'){
     actor.lastActivity={status:'ended',name:pair.name,with:actor===a?b?.id:a.id,turns:pair.turns,reason,turn:s.turn};
     actor.nextTask=s.rounds[actor.node]+2;
   }
-  const line=(a.name==='You'?'end ':'ends ')+pair.name+' after '+pair.turns+' turn'+(pair.turns===1?'':'s')+' ('+reason+').';
+  const line=(a.id===mainId(s)?'end ':'ends ')+pair.name+' after '+pair.turns+' turn'+(pair.turns===1?'':'s')+' ('+reason+').';
   record(s,a,line,'act',b?.id);
   return true;
 }
@@ -119,11 +120,4 @@ export function progress(s){
   for(const pair of s.activities||[]){
     if(s.people[pair.ids[0]].node===s.node&&pair.started<s.turn)pair.turns++;
   }
-}
-export function localActivity(s,a){
-  const pair=session(s,a);
-  const beats=pair.name==='Thumb Wrestling'?
-    ['hooks thumbs and waits for the count.','feints left, then tries to pin the other thumb.','slips free just before the count.','adjusts the grip and goes for another pin.']:
-    ['settles into the rhythm of '+pair.name+'.','keeps going, watching for the next move.','continues '+pair.name+' with a small smile.'];
-  return {action:'wait',act:beats[(pair.turns-1)%beats.length],target:partner(s,a).id};
 }

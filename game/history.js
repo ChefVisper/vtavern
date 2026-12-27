@@ -1,13 +1,13 @@
 // Only gameplay belongs to undo. Catalog definitions, UI preferences and
 // shared author notes stay live when loading an earlier frame.
-function snapshot({catalog,options,notes,...world}){
+function snapshot({catalog,options,notes,worldContext,...world}){
   return JSON.stringify(world);
 }
 // A different save may have withdrawn a global entry while this tab was
 // closed. Do not restore an old frame that points to an unavailable definition.
 function compatible(frame,catalog){
   const {people}=JSON.parse(frame.data);
-  return Object.values(people).every(a=>['perks','effects'].every(kind=>
+  return Object.values(people).every(a=>Object.values(a.gear).every(id=>Object.hasOwn(catalog.clothes,id))&&['perks','effects'].every(kind=>
     a[kind].every(item=>Object.hasOwn(catalog[kind],item.id))));
 }
 export class Timeline {
@@ -53,7 +53,7 @@ export class Timeline {
     this.persist();
   }
   read(s,i){
-    return {...JSON.parse(this.frames[i].data),catalog:s.catalog,notes:s.notes,options:s.options};
+    return {...JSON.parse(this.frames[i].data),catalog:s.catalog,notes:s.notes,worldContext:s.worldContext,options:s.options};
   }
   jump(state,i){
     if(!this.frames[i])return state;

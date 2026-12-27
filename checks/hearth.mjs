@@ -1,8 +1,24 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {newWorld, tile, dirs, distance, paint, local, perceives, record, relation} from '../game/world.js';
-import {advance, addEffect, cycle, range, pathTo, travel, perform} from '../game/engine.js';
+import {advance as advanceRound, addEffect, cycle, range, pathTo, travel, perform} from '../game/engine.js';
 import {choose, endpoint, fill, perception} from '../game/ai.js';
+
+// Deterministic model fixtures exercise the turn engine without provider access.
+function fixture(s,a){
+  const line=s.pending[a.id],say=line?.speech||'',target=line?.from;
+  if(/sarıl|hug/i.test(say))return {action:'hug',target,say:'Come here, then.'};
+  if(/dışarı/i.test(say))return {action:'exit',target,say:'I’ll get the door.'};
+  if(/yemek/.test(say))return {action:'eat',target};
+  if(/uzaklaş/.test(say))return {action:'away',target};
+  if(/saç|hair/i.test(say))return {action:'approach',target};
+  if(line?.room)return {action:'wait',target,accept:true,say:'I’ll meet you there.'};
+  if(session(s,a))return {action:'wait',act:'tries to pin the other thumb.'};
+  if(a.goal?.startsWith('Finished: Go to Kitchen')&&s.rounds[s.node]>=a.nextTask)
+    return {action:'visit',room:'Balcony'};
+  return {action:'wait'};
+}
+const advance=(s,input,model=fixture)=>advanceRound(s,input,model);
 
 test('a wall blocks both diagonal shortcuts, an occupied destination allows swapping',()=>{
   const s=newWorld(),p=s.people.p;
@@ -87,13 +103,18 @@ test('the third-turn check only adds known effects and respects locked fields',a
   addEffect(s,a,'sleep',2);assert.equal(range(a),0);addEffect(s,a,'unknown',100);
   assert.equal(a.effects.length,1);
 });
-test('offline auto-fill never overwrites authored values, disabled data or locks',async()=>{
+test('AI auto-fill never overwrites authored values, disabled data or locks',async t=>{
+  t.mock.method(globalThis,'fetch',async(_,opts)=>{
+    const data=JSON.parse(JSON.parse(opts.body).messages[1].content);
+    const result=data.character.characterDescription?{age:28,height:170,ids:['tired']}:{ids:[]};
+    return Response.json({choices:[{message:{content:JSON.stringify(result)}}]});
+  });
   const s=newWorld(),a=s.people.alice;
   a.raw='28 yaşında, 170 cm, 62 kg ve yorgun.';
-  await fill({},s,a,'profile');assert.equal(a.age,26);assert.equal(a.height,170);
-  a.include=false;assert.equal(await fill({},s,a,'effects'),0);
-  a.include=true;a.locked.effects=true;assert.equal(await fill({},s,a,'effects'),0);
-  a.locked.effects=false;assert.equal(await fill({},s,a,'effects'),1);
+  await fill({url:"https://example.invalid"},s,a,'profile');assert.equal(a.age,26);assert.equal(a.height,170);
+  a.include=false;assert.equal(await fill({url:"https://example.invalid"},s,a,'effects'),0);
+  a.include=true;a.locked.effects=true;assert.equal(await fill({url:"https://example.invalid"},s,a,'effects'),0);
+  a.locked.effects=false;assert.equal(await fill({url:"https://example.invalid"},s,a,'effects'),1);
 });
 test('reject invalid endpoints, off-node actors and arbitrary model movement',async t=>{
   assert.throws(()=>endpoint('http://outside.invalid'));
@@ -435,7 +456,7 @@ test('mixed commands speak from the correct position before walking away',async(
 });
 test('model interactions require a visible matching object and a current verb',async t=>{
   const s=newWorld('home'),a=s.people.alice;
-  Object.assign(a,{x:45,y:35});
+  Object.assign(a,{x:45,y:35,facing:'N'});
   let verb='close';
   t.mock.method(globalThis,'fetch',async()=>Response.json({choices:[{message:{content:JSON.stringify({action:'use',objectRef:'45,34',verb})}}]}));
   const run=()=>choose({url:'https://example.invalid'},s,a,false,false,new AbortController().signal);
@@ -806,7 +827,8 @@ test('shared catalog travels across new and existing saves without carrying peop
   assert.equal(future.state.catalog.effects.mud.name,'Muddy');
   registry.set(foreign,'perks','handy',{...foreign.catalog.perks.handy,desc:'Builds things.'},true);
   assert.equal(archive.load(original.slot.id).state.catalog.perks.handy.desc,'Builds things.');
-  assert.throws(()=>registry.set(foreign,'clothes','cap',foreign.catalog.clothes.cap,true));
+  registry.set(foreign,'clothes','cap',foreign.catalog.clothes.cap,true);
+  assert.ok(archive.design(newId).catalog.clothes.cap.global);
   assert.throws(()=>registry.set(foreign,'actions','new',{name:'knitting'},true));
   assert.equal(archive.load(original.slot.id).state.people.alice.effects.find(e=>e.id==='mud').left,9);
 });
@@ -880,7 +902,7 @@ test('a full reply preserves gesture and dialogue order, movement and one famili
   assert.match(payload.replyStyle,/Detailed/);
   const log=s.log.filter(e=>e.from==='alice');
   assert.deepEqual(log.map(e=>e.kind),['act','say','act','say','act']);
-  assert.equal(log[1].text,speech);assert.equal(log.at(-1).text,'steps closer.');
+  assert.equal(log[1].text,speech);assert.equal(log.at(-1).text,'steps closer to you.');
   assert.deepEqual(p.memory.filter(e=>e.from==='alice').map(e=>e.text),log.map(e=>e.text));
   assert.equal(relation(p,'alice')[6],before+1);
   assert.equal(distance(alice,p),1);
@@ -925,4 +947,199 @@ test('history cannot restore a dangling effect after another story withdraws it'
   const loaded=archive.load(b.slot.id).state;
   assert.equal(loaded.catalog.effects.rain,undefined);
   assert.equal(new Timeline(loaded,store,b.slot.id).at,0);
+});
+import {clock,setTime,turnTo,identity,mainId} from '../game/scene.js';
+import {teleport} from '../game/engine.js';
+import {changeLine} from '../game/journal.js';
+import {outfit} from '../game/appearance.js';
+import {errorMessage} from '../game/providers.js';
+
+test('exposed base layers are visible, independently for upper and lower clothing',()=>{
+  const {s,p,alice}=meadow(2);
+  p.gear={underwear:'briefs',vest:'vest'};
+  const visible=()=>perception(s,alice,false,false).nearby[0].clothing;
+  assert.equal(visible().underwear.name,'Cotton briefs');
+  assert.equal(visible().vest.name,'Camisole');
+  p.gear.coat='cloak';p.gear.lining='shorts';
+  assert.deepEqual(Object.keys(visible()).sort(),['coat','lining']);
+  p.gear.legs='pants';assert.equal(visible().lining,undefined);
+  assert.ok(outfit(s,p,true).underwear);
+  p.gear={};assert.deepEqual(visible(),{});
+});
+test('withdrawing shared clothing preserves equipped copies only without moving a global slot',()=>{
+  const store=new BrowserStore(),archive=new Archive(store);
+  const a=archive.start('inn','First'),b=archive.start('home','Second');
+  const hat={name:'Iris bonnet',slot:'head',color:'#007711',desc:'A green ribbon.'};
+  archive.shared.set(a.state,'clothes','garden',hat,true);
+  const fresh=archive.load(b.slot.id).state;
+  assert.ok(fresh.catalog.clothes.garden.global);
+  assert.equal(fresh.people.alice.gear.head,undefined);
+  fresh.people.alice.gear.head='garden';archive.save(b.slot,fresh);
+  assert.throws(()=>archive.shared.set(a.state,'clothes','garden',{...hat,slot:'body'},true));
+  archive.shared.set(a.state,'clothes','garden',hat,false);
+  const restored=archive.load(b.slot.id).state;
+  assert.deepEqual(outfit(restored,restored.people.alice).head,{name:hat.name,detail:hat.desc});
+  assert.ok(!restored.catalog.clothes.garden.global);
+  assert.ok(!archive.design('home').catalog.clothes.garden);
+});
+test('turning the face away hides visual expressions even from an addressed listener in Everything',()=>{
+  const {s,p,alice}=meadow(1);
+  s.options.hearing='all';
+  turnTo(p,'W');turnTo(alice,'W');
+  act(s,{target:'alice',text:'*I flash an evil smile.* "Hello!" *I lift my hand.*'});
+  let v=perception(s,alice,true,false);
+  assert.equal(v.nearby[0].faceVisible,false);assert.equal(v.nearby[0].sideSeen,'back');
+  assert.equal(v.request.speech,'Hello!');assert.match(v.request.actions,/hand/);
+  assert.doesNotMatch(JSON.stringify(v),/evil smile/);
+  act(s,{target:'alice',text:'*Kötücül bir gülümseme.*'});
+  assert.doesNotMatch(JSON.stringify(perception(s,alice,true,false)),/Kötücül/);
+  turnTo(p,'E');act(s,{target:'alice',text:'*I wink.*'});
+  assert.match(s.pending.alice.actions,/wink/);
+  turnTo(alice,'E');act(s,{target:'alice',text:'*I jump high.* "Listen!"'});
+  v=perception(s,alice,true,false);
+  assert.equal(v.nearby.length,0);assert.equal(v.heard[0].id,'p');
+  assert.doesNotMatch(JSON.stringify(v),/jump high/);
+  assert.equal(remaining(p),6);
+});
+test('an AI may turn toward a voice, then observe a face on the next snapshot',async t=>{
+  const {s,p,alice}=meadow(2);turnTo(p,'E');turnTo(alice,'E');
+  let reply={action:'face',target:'p'};
+  t.mock.method(globalThis,'fetch',async()=>Response.json({choices:[{message:{content:JSON.stringify(reply)}}]}));
+  const model=(s,a,asked,check)=>choose({url:'https://example.invalid'},s,a,asked,check);
+  await advance(s,{say:'Alice?',target:'alice'},model);
+  assert.equal(alice.facing,'W');assert.equal(perception(s,alice,false,false).nearby[0].faceVisible,true);
+  reply={action:'face',facing:'XX'};await assert.rejects(model(s,alice),/Invalid facing/);
+  act(s,{action:'walk',x:31,y:31});assert.equal(p.facing,'NW');assert.equal(remaining(p),5);
+});
+test('world context, actor card and second person are independent from control',()=>{
+  const s=newWorld('home'),{katie,p,alice}=s.people;
+  Object.assign(katie,{age:29,height:171,raw:'Makes pottery.',mannerisms:'Taps her cup.',personality:'Patient',example:'A little slower.'});
+  s.worldContext='All clocks are ten minutes slow.';s.mainCharacter='katie';
+  assert.equal(identity(s,p),'Traveler');
+  let v=perception(s,katie,false,false);
+  assert.equal(v.self.characterDescription.name,'Katie');
+  assert.equal(v.self.characterDescription.heightCm,171);assert.equal(v.self.characterDescription.personality,'Patient');
+  assert.equal(v.worldContext,s.worldContext);assert.equal(v.self.worldContext,undefined);
+  assert.deepEqual(v.perspective,{mainCharacter:'katie',name:'Katie',pronoun:'you',controlled:'p'});
+  control(s,'alice');assert.equal(mainId(s),'katie');turnTo(alice,'W');
+  v=perception(s,alice,false,false);assert.equal(v.nearby.find(o=>o.id==='katie').characterDescription.exampleDialogue,katie.example);
+  katie.publicCard=false;assert.doesNotMatch(JSON.stringify(perception(s,alice,false,false)),/Makes pottery/);
+  katie.include=false;assert.equal(perception(s,katie,false,false).self.characterDescription,undefined);
+  removeActor(s,'katie');assert.equal(mainId(s),'alice');
+});
+test('the story clock survives midnight, pauses and migrates from the old turn counter',async()=>{
+  const s=newWorld();setTime(s,8,'23:58',7);
+  act(s,{say:'Late night'});assert.equal(clock(s).time,'23:58');
+  await advance(s);assert.deepEqual(clock(s),{day:9,time:'00:05',period:'Night',minutesPerTurn:7});
+  setTime(s,12,'07:16',0);await advance(s);assert.equal(clock(s).time,'07:16');
+  assert.throws(()=>setTime(s,1,'25:00',0));assert.throws(()=>setTime(s,0,'00:00',1));
+  delete s.time;delete s.sequence;delete s.people.p.facing;
+  for(const line of s.log)delete line.id;
+  const old=upgrade(JSON.parse(JSON.stringify(s)));
+  assert.equal(clock(old).time,'19:40');assert.ok(old.people.p.facing);
+  assert.equal(new Set(old.log.map(e=>e.id)).size,old.log.length);
+});
+test('editing and removing repeated lines updates delivered turns, pinned facts stay personal',()=>{
+  const s=newWorld('home'),a=s.people.alice;
+  a.pins='Private pin';
+  const line={target:'alice',say:'Go to the kitchen'};
+  act(s,line);const first=s.log.at(-1).id;
+  act(s,line);const second=s.log.at(-1).id;
+  changeLine(s,second,'Stop here');
+  assert.equal(s.pending.alice.directive,'cancel');
+  assert.equal(a.memory.find(e=>e.id===first).text,line.say);
+  assert.equal(a.memory.find(e=>e.id===second).text,'Stop here');
+  changeLine(s,second,null);assert.equal(s.pending.alice.room,'Kitchen');
+  changeLine(s,first,'I saved a blue seed');
+  assert.equal(s.pending.alice.room,undefined);
+  assert.ok(a.facts.some(f=>f.text.includes('blue seed')));
+  changeLine(s,first,null);assert.equal(s.pending.alice,undefined);
+  assert.doesNotMatch(JSON.stringify(perception(s,a,false,false)),/blue seed|Stop here/);
+  assert.equal(a.pins,'Private pin');assert.equal(s.turn,1);
+});
+test('teleport checks walkability, allows a different node and clears obsolete movement at zero AP cost',()=>{
+  const s=newWorld(),{p,alice,mira}=s.people;
+  p.spent=5;alice.plan={action:'exit'};alice.task={goal:'Go outside',previousGoal:'Make tea'};
+  assert.equal(teleport(s,'alice',p.x,p.y),false);
+  assert.equal(teleport(s,'alice',22,25),false);assert.equal(teleport(s,'p',-1,4),false);
+  assert.ok(teleport(s,'alice',31,34));assert.equal(alice.plan,null);assert.equal(alice.goal,'Make tea');
+  assert.ok(teleport(s,'mira',30,34));assert.equal(mira.node,p.node);
+  assert.ok(teleport(s,'p',33,34));assert.equal(remaining(p),1);
+  assert.equal(s.turn,1);
+});
+test('bed interaction occupies exactly the bed, clears tired and rejects a second occupant',()=>{
+  const {s,p,alice}=meadow(3);
+  paint(s,33,32,'bed');addEffect(s,p,'tired',3);
+  const sleep={action:'use',x:33,y:32,object:'bed',verb:'rest'};
+  assert.ok(act(s,sleep));assert.equal(p.lying,true);assert.equal(tile(s,p.x,p.y).obj,'bed');
+  assert.ok(!p.effects.some(e=>e.id==='tired'));
+  assert.ok(perception(s,alice,false,false).nearby[0].lying);
+  assert.equal(perform(s,alice,sleep),false);
+  act(s,{action:'stand'});assert.equal(p.lying,false);
+  act(s,{text:'*I lie down on the bed.*'});assert.equal(p.lying,true);
+  act(s,{action:'walk',x:32,y:32});assert.equal(p.lying,false);assert.equal(p.facing,'W');
+});
+test('hearing controls invalidate cached maps and affect delivery including closed doors',()=>{
+  const {s,p,alice}=meadow(2);s.options.hearing='flow';
+  for(let y=0;y<64;y++)paint(s,33,y,'wall');
+  const pick=()=>hearingMap(s,[alice])[key(p.x,p.y)];
+  const old=pick();s.options.wallLoss=48;assert.equal(chance(s,alice,p),0);assert.notEqual(pick(),old);
+  s.options.wallLoss=0;assert.equal(chance(s,alice,p),1);
+  paint(s,33,32,'door');s.options.wallLoss=48;s.options.doorLoss=48;
+  assert.equal(chance(s,alice,p),0);s.options.doorLoss=0;assert.equal(chance(s,alice,p),1);
+  s.options.hearingScale=0;assert.equal(chance(s,alice,p),0);
+  s.options.hearingScale=2;assert.equal(chance(s,alice,p),1);
+  s.options.hearing='classic';s.options.hearingScale=0;assert.equal(chance(s,alice,p),0);
+  s.options.hearing='all';assert.equal(chance(s,alice,p),1);
+});
+test('AI failure is explicit and HTTP errors omit the provider response body',async t=>{
+  const s=newWorld(),before=structuredClone(s);
+  await assert.rejects(advanceRound(s),/AI connection required/);assert.deepEqual(s,before);
+  t.mock.method(globalThis,'fetch',async()=>Response.json({error:'do not show this secret'},{status:401}));
+  await assert.rejects(choose({url:'https://example.invalid'},s,s.people.alice,true,false),e=>{
+    assert.match(errorMessage(e),/HTTP 401/);assert.doesNotMatch(errorMessage(e),/secret/);return true;
+  });
+});
+test('context pressure protects speaker identity, the clock, canon, the latest line and nearby usable objects',()=>{
+  const {s,p,alice}=meadow(2);
+  s.worldContext='Nobody can leave until the ferryman returns.';
+  s.mainCharacter='p';
+  paint(s,33,33,'bed');
+  p.raw='The ferry keeper. '+('Known since childhood. '.repeat(300));
+  alice.raw='Keeper of the island. '+('A long life story. '.repeat(340));
+  act(s,{say:'Where is the ferryman?',target:'alice'});
+  const scene=perception(s,alice,true,false);
+  const r=prepare({provider:'openrouter',effort:'medium',generation:{context:9600}},'',scene,true);
+  assert.ok(r.trimmed);
+  assert.equal(r.view.perspective.mainCharacter,'p');
+  assert.equal(r.view.worldContext,s.worldContext);assert.deepEqual(r.view.clock,clock(s));
+  assert.match(r.view.self.characterDescription.description,/Keeper of the island/);
+  assert.equal(r.view.request.speech,'Where is the ferryman?');
+  assert.ok(r.view.objects.some(o=>o.kind==='bed'&&o.verbs.includes('rest')));
+  assert.ok(r.tokens+r.output<=r.limit);
+});
+test('editing a witnessed back view into an expression cannot leak it through the pending queue',()=>{
+  const {s,p,alice}=meadow(1);turnTo(p,'W');turnTo(alice,'W');
+  act(s,{text:'*I lift a sleeve.*',target:'alice'});
+  const id=s.log.at(-1).id;assert.ok(s.pending.alice);
+  changeLine(s,id,'I smile quietly.');
+  assert.doesNotMatch(JSON.stringify(perception(s,alice,true,false)),/smile quietly/);
+  assert.ok(p.memory.some(m=>m.text==='I smile quietly.'));
+});
+test('pre-update conversations acquire stable IDs and old descriptions stay private until shared',()=>{
+  const s=newWorld('home');
+  act(s,{target:'alice',say:'Meet in the kitchen'});
+  delete s.sequence;delete s.worldContext;delete s.time;
+  for(const entry of s.log)delete entry.id;
+  for(const actor of Object.values(s.people)){
+    delete actor.publicCard;delete actor.facing;
+    for(const entry of actor.memory)delete entry.id;
+    for(const f of actor.facts)delete f.event;
+  }
+  delete s.pending.alice.events;
+  const old=upgrade(JSON.parse(JSON.stringify(s)));
+  assert.equal(old.people.alice.publicCard,false);
+  assert.equal(old.log.at(-1).id,old.pending.alice.events.at(-1).id);
+  changeLine(old,old.log.at(-1).id,null);assert.equal(old.pending.alice,undefined);
+  assert.doesNotMatch(JSON.stringify(old.people.alice),/Meet in the kitchen/);
 });

@@ -64,6 +64,15 @@ function fit(system,template,data,budget){
     for(const b of view.nearby)if(b.id!==focus){
       for(const item of Object.values(b.clothing||{}))delete item.detail;
     }
+    // Retain useful scene objects before spending space on long biographies of bystanders.
+    for(const b of view.nearby){
+      if(b.id===focus||!b.characterDescription)continue;
+      const bio=b.characterDescription;
+      bio.description=bio.description.slice(0,300);
+      bio.personality=bio.personality.slice(0,120);
+      bio.mannerisms=bio.mannerisms.slice(0,120);
+      delete bio.exampleDialogue;
+    }
     // Keep the full description for the closest chat trigger first.
     for(const action of view.actionCatalog?.slice(1)||[]){
       if(action.desc?.length>100)action.desc=action.desc.slice(0,99)+'…';
@@ -76,8 +85,9 @@ function fit(system,template,data,budget){
     // exchange even in a small window. Trim distant objects first.
     const [x,y]=view.position;
     const dist=o=>{const [i,j]=o.ref.split(',').map(Number);return Math.abs(i-x)+Math.abs(j-y)};
-    view.objects.sort((a,b)=>dist(a)-dist(b));
-    for(const [key,keep,oldest] of [['objects',12],['actionCatalog',8],['allowedEffects',12],['history',4,true],['recall',2],['roomGuide',0],['objects',0],['history',1,true],['recall',0],['actionCatalog',1],['allowedEffects',1]]){
+    const priority=o=>o.verbs?.length||['chair','table','sofa'].includes(o.kind)?0:1;
+    view.objects.sort((a,b)=>priority(a)-priority(b)||dist(a)-dist(b));
+    for(const [key,keep,oldest] of [['objects',12],['actionCatalog',8],['allowedEffects',12],['history',4,true],['recall',2],['roomGuide',0],['objects',4],['history',2,true],['recall',0],['actionCatalog',1],['allowedEffects',1]]){
       const list=view[key];
       while(cost()>budget&&list?.length>keep){
         const n=Math.max(1,Math.ceil((list.length-keep)/2));
@@ -91,9 +101,21 @@ function fit(system,template,data,budget){
       }
       input=render();
     }
-    if(cost()>budget&&view.self.background){
-      view.self.background=view.self.background.slice(0,300);
+    if(cost()>budget){
+      for(const b of view.nearby)if(b.id!==focus)delete b.characterDescription;
       input=render();
+    }
+    if(cost()>budget){
+      for(const person of [view.self,...view.nearby]){
+        const bio=person.characterDescription;
+        if(!bio)continue;
+        bio.description=bio.description.slice(0,800);
+        for(const k of ['personality','exampleDialogue','mannerisms'])if(bio[k])bio[k]=bio[k].slice(0,240);
+      }
+      input=render();
+    }
+    if(cost()>budget){
+      view.objects=[];view.history=view.history.slice(-1);input=render();
     }
   }
   const tokens=cost();
@@ -104,7 +126,7 @@ export function prepare(c,system,data,roleplay=false){
   const k=c.provider,opts=optionsFrom(c.generation||{});
   if(roleplay)system=opts.systemPrompt||rules;
   const thinking=['openrouter','nano'].includes(k)&&['low','medium','high'].includes(c.effort);
-  const limit=opts.context??(thinking&&c.effort==='high'?16384:8192);
+  const limit=opts.context??(thinking?({low:8192,medium:12288,high:16384})[c.effort]:8192);
   const output=opts.maxTokens??(thinking?{low:1800,medium:3200,high:5200}[c.effort]:k==='horde'?440:k==='kobold'?560:620);
   const template=roleplay&&opts.rawPrompt||sceneTemplate;
   if(roleplay&&data?.self)data={...data,replyStyle:replyStyles[opts.replyStyle||'detailed']};

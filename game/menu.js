@@ -36,7 +36,7 @@ export function menuContents(root,archive,selected,{esc,btn}){
     '<span><strong>'+esc(save.name)+(i===0?' <em>Latest</em>':'')+'</strong><small>Turn '+save.turn+' · '+esc(save.actor)+(save.updated?' · '+date.format(save.updated):'')+'</small></span>'+icon('ChevronRight',19),'slot')).join('');
   root.innerHTML='<div class="menuBox">'+
     '<div class="mast"><div class="logo"><img alt="" src="/game/mug.svg">vTavern</div>'+
-    '<span>0.6</span>'+btn('menuSettings',icon('Settings',18)+' Settings')+'</div>'+
+    '<span>0.7</span>'+btn('menuSettings',icon('Settings',18)+' Settings')+'</div>'+
     (archive.unreadable.size?'<p role="status">Some local data could not be read. The original data has been left untouched.</p>':'')+
     '<div class="shelves"><div class="worldList"><div class="sectionTitle"><h2>Worlds</h2>'+
     btn('newWorld',icon('Plus',16)+' New world','outline')+'</div><div class="worldCards">'+cards+'</div></div>'+
@@ -46,7 +46,7 @@ export function menuContents(root,archive,selected,{esc,btn}){
     '<div class="startButtons">'+(latest?btn('loadGame:'+latest.id,icon('ArrowRight',18)+' Continue','primary continueGame'):'')+
     btn('startGame',icon('Plus',17)+' New game',latest?'outline':'primary')+'</div></div></div>'+
     '<div class="designBar">'+btn('design:build',icon('Hammer',17)+' Build')+
-    btn('design:characters',icon('Users',17)+' Characters')+btn('design:catalog',icon('BookOpen',17)+' Catalog')+'</div>'+
+    btn('design:characters',icon('Users',17)+' Characters')+btn('design:catalog',icon('BookOpen',17)+' Catalog')+btn('design:story',icon('NotebookText',17)+' Story')+'</div>'+
     '<small class="designHelp">World edits apply to new games. Existing saves stay separate.</small>'+
     '<div class="sectionTitle"><h2>Saved games</h2><small>'+saves.length+' local</small></div><div class="slotList">'+
     (slots||'<div class="emptySave">'+icon('BookMarked',22)+'<span>Start a new game to create your first save.</span></div>')+

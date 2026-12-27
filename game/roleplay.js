@@ -16,10 +16,10 @@ export function parseLine(text){
   }
   add('act',text.slice(offset));return parts;
 }
-export function remember(a,text,turn){
+export function remember(a,text,turn,origin={}){
   const value=String(text).trim().slice(0,220);
   if(!value||a.facts.some(f=>f.text===value))return;
-  a.facts.push({turn,text:value});
+  a.facts.push({turn,text:value,...origin});
   if(a.facts.length>96)a.facts.shift();
 }
 export function recall(a){

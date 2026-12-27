@@ -1,9 +1,10 @@
+import {direction} from './scene.js';
 import {dirs,inBounds,SIZE,key,local,tile,distance,occupant} from './world.js';
 import {seats} from './house.js';
 import {zones} from './rooms.js';
 
 const directions=[...dirs,[1,1],[-1,1],[-1,-1],[1,-1]];
-const passable=['','open','door',...seats];
+const passable=['','open','door','bed',...seats];
 export const walkable=(s,x,y,a,n=s.node)=>passable.includes(tile(s,x,y,n)?.obj);
 const flank=(s,x,y)=>['','open'].includes(tile(s,x,y)?.obj);
 export function canStep(s,x,y,dx,dy){
@@ -24,7 +25,7 @@ export function route(s,a,goal,limit=SIZE*SIZE,allowSwap=true){
         for(let j=k;j!==source;j=prev[j])path.push({x:j%SIZE,y:j>>6});
         return path.reverse();
       }
-      if(k!==source&&seats.includes(tile(s,x,y).obj))continue;
+      if(k!==source&&(seats.includes(tile(s,x,y).obj)||tile(s,x,y).obj==='bed'))continue;
       for(const [dx,dy] of directions){
         const nx=x+dx,ny=y+dy,j=key(nx,ny);
         if(!inBounds(nx,ny)||prev[j]!==-1||avoid&&occupied.has(j)||!canStep(s,x,y,dx,dy))continue;
@@ -66,12 +67,16 @@ export function roomPath(s,a,name){
 export function swapStep(s,a,q){
   const other=occupant(s,q.x,q.y);
   if(other&&other!==a){
-    Object.assign(other,{x:a.x,y:a.y,seated:false});
+    Object.assign(other,{facing:direction(other,a),x:a.x,y:a.y,seated:false,lying:false});
   }
-  Object.assign(a,{x:q.x,y:q.y,seated:false});
+  Object.assign(a,{facing:direction(a,q),x:q.x,y:q.y,seated:false,lying:false});
 }
 export function interactionPath(s,a,plan){
   const obj=tile(s,plan.x,plan.y)?.obj;
   if(!obj||obj!==plan.object)return null;
+  if(obj==='bed'&&plan.verb==='rest'){
+    const other=occupant(s,plan.x,plan.y);
+    return other&&other!==a?null:pathTo(s,a,plan);
+  }
   return route(s,a,q=>distance(q,plan)===1&&!seats.includes(tile(s,q.x,q.y).obj));
 }

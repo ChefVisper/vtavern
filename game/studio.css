@@ -1,0 +1,43 @@
+#toast{pointer-events:auto;touch-action:pan-y;cursor:grab;user-select:none;border-color:#756549}
+#toast:active{cursor:grabbing}
+#placement{display:flex;align-items:center;gap:10px;z-index:3;left:50%;transform:translateX(-50%);bottom:12px;width:max-content;max-width:95%;padding:5px 6px 5px 13px;color:var(--gold);font-size:14px}
+#placement span{overflow-wrap:anywhere}
+#placement>svg{flex-shrink:0}
+#mode{min-height:30px;padding:3px 5px;color:var(--gold);background:transparent}
+#mode:hover{background:var(--tile)}
+.editLog{flex-shrink:0;margin-left:auto;background:transparent;color:var(--muted);min-height:32px;min-width:32px}
+.ambient .editLog{margin-top:-6px}
+.line>div,.ambient>span{min-width:0;overflow-wrap:anywhere}
+#panel .logPart label{flex:1;min-width:0}
+#panel .logPart .row{align-items:flex-end}
+.sceneTools,.presets{display:flex;flex-wrap:wrap;gap:7px;margin:13px 0}
+.sceneTools button,.presets button{flex:1;gap:6px;font-size:13px;padding:8px 9px;min-height:40px}
+.sceneTools button:nth-child(2){color:var(--gold)}
+.compass{display:grid;max-width:266px;grid-template-columns:repeat(3,1fr);gap:6px;margin:18px auto;background:#191a1e;border:1px solid var(--line);border-radius:17px;padding:10px}
+.compass button{flex-direction:column;gap:0;font-size:12px;min-height:59px;color:var(--muted)}
+.bearing{display:inline-flex}
+.compass button.active{color:var(--gold)}
+.compass .avatar{align-self:center;justify-self:center}
+.timepiece{display:flex;align-items:center;gap:18px;padding:20px 24px;border:1px solid #51463b;background:radial-gradient(ellipse at 90% 100%,#54433499,transparent 65%),#19191e;border-radius:13px;color:var(--gold)}
+.timepiece b{display:block;font:700 34px Lora,serif;letter-spacing:.6px}
+.timepiece small{color:#d0c7b6}
+#panel input[type=time]{min-height:40px}
+#panel #acoustics{padding:15px 14px 3px;border:1px solid var(--line);border-radius:12px;background:#1a1b1f}
+#panel #acoustics label{display:grid;grid-template-columns:1fr auto;gap:6px;margin-bottom:10px}
+#acoustics output{color:var(--gold);font-variant-numeric:tabular-nums}
+#panel #acoustics input{grid-column:1/-1;accent-color:var(--gold);width:100%;height:23px;padding:0}
+#panel .alertBox,#storageStatus:not(:empty){color:#ffc89d;background:#382b28;overflow-wrap:anywhere;padding:12px;border-radius:8px}
+#panel [hidden],#placement[hidden]{display:none!important}
+@media(max-width:610px){
+  .designBar{display:grid;grid-template-columns:1fr 1fr}
+  .sceneTools button:last-child{flex-basis:100%}
+  #panel [data-do=forgetDevice]{padding:7px 9px;font-size:12px}
+  #panel .tabs button[data-do^="noteTab:"]{font-size:12px;padding:9px 5px}
+  .presets button{padding:7px}
+  .line{gap:7px}
+}
+
+.timepiece{margin-bottom:14px}
+#panel form>section[data-page]{padding:1px;border:0;background:transparent;overflow:visible}
+#panel .sceneTools button{min-height:42px}
+#panel #raw .row:has(input[name=age]) label{min-width:0}

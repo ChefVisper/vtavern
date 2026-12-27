@@ -14,7 +14,7 @@ export const providers={
   completion:['OpenAI-compatible text','http://127.0.0.1:1234/v1'],
   custom:['Custom chat completions','http://127.0.0.1:1234/v1']
 };
-export const defaults={provider:'openrouter',url:providers.openrouter[1],enabled:false,key:'',model:'',effort:'default'};
+export const defaults={provider:'openrouter',url:providers.openrouter[1],key:'',model:'',effort:'default'};
 export function base(url){
   const u=new URL(url);
   if(u.username||u.password||u.search||u.hash||!(u.protocol==='https:'||
@@ -32,8 +32,17 @@ function options(c,signal,body){
 }
 async function json(url,init){
   const response=await fetch(url,init);
-  if(!response.ok)throw Error('Provider HTTP '+response.status);
-  return response.json();
+  if(!response.ok){
+    const hint={400:'Check the model and parameters.',401:'Check your API key.',402:'Check provider credit.',403:'Check model access.',404:'Check the endpoint and model ID.',429:'Rate or quota limit reached.',502:'Provider gateway failed.',503:'Service unavailable.'};
+    throw Error('Provider HTTP '+response.status+' · '+(hint[response.status]||'Request rejected.'));
+  }
+  const data=await response.json();
+  if(data?.error){
+    const raw=String(data.error.code??data.code??'');
+    const code=/^\d{3}$/.test(raw)?raw:'AI_ERROR';
+    throw Error('Provider '+code+' · Request rejected. Check model access, quota and settings.');
+  }
+  return data;
 }
 export async function listModels(c,signal=AbortSignal.timeout(16000)){
   const k=c.provider;
@@ -62,7 +71,17 @@ async function horde(c,body,signal){
     if(signal.aborted)fetch(url,{...options(c,AbortSignal.timeout(3000)),method:'DELETE'}).catch(()=>{});
   }
 }
-export async function request(c,system,data,abort,roleplay=false){
+export function configured(c){
+  return !!c.model?.trim()||['horde','kobold'].includes(c.provider);
+}
+export function errorMessage(err){
+  if(err?.name==='TimeoutError')return 'TIMEOUT · Provider did not respond in time.';
+  if(err instanceof SyntaxError)return 'INVALID_JSON · The provider returned incomplete or invalid JSON. Check the output limit.';
+  if(err instanceof TypeError)return 'NETWORK · Check the endpoint, network and browser access.';
+  const msg=err?.message||'Request failed.';
+  return msg.startsWith('Provider ')?msg:'AI_ERROR · '+msg.slice(0,200);
+}
+export async function request(c,system,data,abort=new AbortController().signal,roleplay=false){
   const k=c.provider,signal=AbortSignal.any([abort,AbortSignal.timeout(k==='horde'?90000:45000)]);
   const payload=prepare(c,system,data,roleplay);
   const {body}=payload;

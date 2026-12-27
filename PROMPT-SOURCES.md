@@ -36,3 +36,11 @@ NPC requests now include the save’s action catalog. The engine gives a chat-tr
 ## Version 0.6
 
 The revised full and compact prompts request a single ordered reply that can mix multiple gestures and spoken lines. The engine handles sight, hearing, memory and movement separately. Speaker-specific social cues come only from that character’s outgoing relationship. The same visibility rules power the wardrobe and model observations. The prompt inspector includes the selected reply length and the final context after trimming.
+
+## Version 0.7
+
+The scene payload separates worldContext from each named characterDescription. The main character determines narrative perspective, while controlled identifies who enters player actions. The prompt gives an example with Katie as the viewpoint and Alice as the responding actor. The clock, facing, side seen and bed posture come from the current simulation.
+
+A speaker can be heard outside the field of view. Observers who see someone's back receive no matching facial gesture in their event history. This filter uses common English and Turkish expressions. Describing a gesture separately from speech improves the distinction. A spoken claim about a smile can still be heard.
+
+Only the engine resolves tiles, collision and object verbs. A failed model request leaves the draft simulation uncommitted. The prompt inspector can show exactly what the actor received, including the effects of context trimming.

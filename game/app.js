@@ -1,3 +1,6 @@
+import {bearings,clock,setTime,turnTo,identity,mainId} from './scene.js';
+import {changeLine} from './journal.js';
+import {saveConnection,forgetConnection,readConnection} from './connection.js';
 import {wardrobe,wireWardrobe,itemSprite} from './wardrobe.js';
 import {visibleSlot} from './appearance.js';
 import {Archive,originals} from './archive.js';
@@ -11,9 +14,9 @@ import {zones,enclosure,putTag,removeTag,zoneAt} from './rooms.js';
 import {objectActions} from './objects.js';
 import {Timeline} from './history.js';
 import {categories} from './house.js';
-import {providers,listModels} from './providers.js';
+import {providers,listModels,configured,errorMessage} from './providers.js';
 import {playerOf,newWorld,nodes,locationName,distance,local,objects,occupant,tile,SIZE,paint,person,tiers,modes,slots,dimensions,relation} from './world.js';
-import {advance,act,control,removeActor,remaining,range,travel,addEffect,walkable,pathTo,fold} from './engine.js';
+import {advance,act,teleport,control,removeActor,remaining,range,travel,addEffect,walkable,pathTo,fold} from './engine.js';
 import {viewport} from './view.js';
 import {icon} from './icons.js';
 import {texture,colors,portrait} from './art.js';
@@ -24,14 +27,13 @@ const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;'
 const lobby=$('#lobby'),archive=new Archive(localStorage);
 let selected=localStorage.getItem('vtavern:world')||'inn',editing=false,slot,scope='',placing=null;
 const globalDefault='vtavern:global-default:1';
-const currentKey='vtavern:world',settings='vtavern:connection:1';
+const currentKey='vtavern:world';
 let state=newWorld(), config={...defaults}, busy=false, controller, toastId, building=false, brush='wall', tagging=false;
 const generationKey='vtavern:generation:1',lastRequests=new Map();
 let saveFailed=false;
-try {
-  const connection=JSON.parse(sessionStorage.getItem(settings));
-  if(connection)Object.assign(config,connection);
-}catch{saveFailed=true}
+let storageWarning='';
+try{Object.assign(config,await readConnection()||{})}
+catch{storageWarning='Could not read the saved connection. Check browser storage.'}
 try{config.generation=optionsFrom(JSON.parse(localStorage.getItem(generationKey))||{})}
 catch{config.generation={}}
 const player=()=>playerOf(state);
@@ -62,11 +64,25 @@ const sub=html=>'<p>'+html+'</p>';
 const list=html=>'<div class="list">'+html+'</div>';
 for(const i of document.querySelectorAll('[data-icon]'))i.outerHTML=icon(i.dataset.icon,19);
 for(const b of document.querySelectorAll('button')){const label=b.title||b.textContent.trim();if(label)b.setAttribute('aria-label',label)}
-const view=viewport($('#board'),()=>state,tap);
+const view=viewport($('#board'),()=>state,tap,()=>!!placing);
 function toast(text){
-  const box=$('#toast');box.hidden=false;box.textContent=text;clearTimeout(toastId);
+  const box=$('#toast');box.style.translate='';box.hidden=false;box.textContent=text;clearTimeout(toastId);
   toastId=setTimeout(()=>box.hidden=true,3000);
 }
+const notice=$('#toast');
+let swipe;
+notice.onpointerdown=e=>{
+  swipe=e.clientX;notice.setPointerCapture(e.pointerId);
+};
+notice.onpointermove=e=>{
+  if(swipe!=null)notice.style.translate=(e.clientX-swipe)+'px';
+};
+notice.onpointerup=e=>{
+  const distance=Math.abs(e.clientX-swipe);
+  if(swipe!=null&&(distance>32||distance<6))notice.hidden=true;
+  swipe=null;notice.style.translate='';
+};
+notice.onpointercancel=()=>{swipe=null;notice.style.translate=''};
 function save(kind,input){
   reconcile(state);
   historyLog.save(state,kind,input);
@@ -85,34 +101,35 @@ function dialog(title,symbol,content,tabs=''){
 }
 function form(title,symbol,html,callback,label='Save'){
   dialog(title,symbol,'<form>'+html+'<hr>'+row(submit(label)+btn('close','Cancel'))+'</form>');
-  $('#panel form').onsubmit=e=>{
+  $('#panel form').onsubmit=async e=>{
     e.preventDefault();
-    try{callback(Object.fromEntries(new FormData(e.currentTarget)))}
+    try{await callback(Object.fromEntries(new FormData(e.currentTarget)))}
     catch(err){$('.error').textContent=err.message}
   };
 }
-function logRows(entries){
+function logRows(entries,editable=false){
   let turn=0;
   const rows=[];
   for(const e of entries){
     const last=rows.at(-1);
-    if(e.from&&last?.turn===e.turn&&last.from===e.from)last.parts.push(e);
+    if(e.from&&last?.turn===e.turn&&last.from===e.from&&last.parts[0].batch===e.batch)last.parts.push(e);
     else rows.push({from:e.from,turn:e.turn,parts:[e]});
   }
   return rows.map(e=>{
-    const divider=turn!==e.turn?'<div class="divider">Turn '+e.turn+'</div>':'';
+    const stamp=e.parts[0].time?' · '+esc(e.parts[0].time):'';
+    const divider=turn!==e.turn?'<div class="divider">Turn '+e.turn+stamp+'</div>':'';
     turn=e.turn;
+    const edit=editable?btn('editLog:'+e.parts.map(t=>t.id).join(','),icon('Pencil',14),'editLog','Edit or delete message'):'';
     const a=state.people[e.from];
-    if(!a&&e.from)return divider+'<div class="ambient">'+esc(e.parts[0].name||'Former resident')+' · '+e.parts.map(t=>esc(t.text)).join(' ')+'</div>';
-    if(!a)return divider+'<div class="ambient">'+icon('Wind',17)+esc(e.parts[0].text)+'</div>';
+    if(!a&&e.from)return divider+'<div class="ambient">'+esc(e.parts[0].name||'Former resident')+' · '+e.parts.map(t=>esc(t.text)).join(' ')+edit+'</div>';
+    if(!a)return divider+'<div class="ambient">'+icon('Wind',17)+'<span>'+esc(e.parts[0].text)+'</span>'+edit+'</div>';
     const prose=e.parts.map(t=>t.kind==='act'?'<em>*'+esc(t.text)+'*</em>':'<span class="spoken">“'+esc(t.text)+'”</span>').join(' ');
-    return divider+'<div class="line" style="--tone:'+colors[a.look]+'">'+face(a)+'<div><b>'+esc(a.name)+'</b>'+prose+'</div></div>';
+    return divider+'<div class="line" style="--tone:'+colors[a.look]+'">'+face(a)+'<div><b>'+esc(identity(state,a))+'</b>'+prose+'</div>'+edit+'</div>';
   }).join('');
 }
 let focusedActivity='';
 function render(){
-  const p=player(),cast=local(state),time=1170+(state.turn-1)*5;
-  const clock=[Math.floor(time/60)%24,time%60].map(n=>String(n).padStart(2,'0')).join(':');
+  const p=player(),cast=local(state),now=clock(state);
   $('#mini .nodes').innerHTML=nodes(state).map((r,i)=>'<span class="'+(i===state.node?'here':'')+'" title="'+esc(r.name)+'">'+icon(r.icon,12)+'</span>').join('');
   $('#place').innerHTML='<strong>'+icon('MapPin',17)+esc(locationName(state,p))+'</strong><small>'+icon('Crosshair',13)+p.x+', '+p.y+' &nbsp;·&nbsp; '+icon('Footprints',13)+remaining(p)+' AP'+(p.id==='p'?'':' · '+esc(p.name))+'</small>';
   if(editing)$('#place').innerHTML='<strong>'+icon('MapPin',17)+esc(nodes(state)[state.node].name)+'</strong><small>Start as '+esc(p.name)+'</small>';
@@ -130,15 +147,19 @@ function render(){
       btn('endActivity',icon('Square',13)+(count?' End':' Cancel'),'','End action');
     hud.querySelector('button').disabled=busy;
   }
-  $('#turn').innerHTML='<strong>Turn '+state.turn+'</strong><small>'+icon(time%1440>=1080||time%1440<360?'Moon':'Sun',14)+clock+'</small>';
+  $('#turn').innerHTML='<strong>Turn '+state.turn+'</strong><small>'+icon(['Night','Evening'].includes(now.period)?'Moon':'Sun',14)+now.time+'</small>';
+  $('#turn').title='Day '+now.day+' · '+now.period+' · Adjust time';
   const cycle=cast.slice(cast.indexOf(p)).concat(cast.slice(0,cast.indexOf(p)));
-  $('#strip').innerHTML=cycle.map(a=>btn('person:'+a.id,face(a),'',a.name)).join(icon('ChevronRight',13));
+  $('#strip').innerHTML=cycle.map(a=>btn('person:'+a.id,face(a),'',identity(state,a))).join(icon('ChevronRight',13));
   $('#end').innerHTML=busy?icon('Square',15)+' Stop':'End turn'+icon('SkipForward',17);
   $('#end').setAttribute('aria-label',$('#end').textContent);
   const old=target.value;
-  target.innerHTML=options([['','Everyone'],...cast.filter(a=>a!==p).map(a=>[a.id,a.name])],old);
-  $('#mode').textContent=config.enabled?'AI on':'Local mode';
-  const log=$('#log'); log.innerHTML=logRows(state.log.slice(-50));log.scrollTop=log.scrollHeight;
+  target.innerHTML=options([['','Everyone'],...cast.filter(a=>a!==p).map(a=>[a.id,identity(state,a)])],old);
+  $('#mode').textContent=configured(config)?'AI ready':'Set up AI';
+  const log=$('#log'),logKey=JSON.stringify([state.log,state.order.map(id=>identity(state,state.people[id]))]);
+  if(logKey!==render.lastLog){
+    render.lastLog=logKey;log.innerHTML=logRows(state.log,true);log.scrollTop=log.scrollHeight;
+  }
   $('[data-do="grid"]').classList.toggle('active',state.options.grid);
   for(const b of document.querySelectorAll('nav button'))b.classList.toggle('active',b.dataset.do===(building?'build':'map'));
   const unsaved=state.discoveries?.some(o=>!namedAction(state,o.name));
@@ -159,16 +180,17 @@ function commit(kind,input){save(kind,input);render()}
 function restore(i){
   if(busy||!historyLog.frames[i])return;
   const old=state;
-  state=historyLog.jump(state,i);
+  cancelPlacement();state=historyLog.jump(state,i);
   if(state.controlled!==old.controlled){draft();target.value='';view.center()}
   if(state.node!==old.node)view.reset();
   save();render();view.follow();
 }
 async function turn(input={},retry=false){
   if(busy||building||panel.open||editing||!lobby.hidden)return;
+  if(placing)return toast('Choose a tile or cancel placement first.');
   const before=(state.discoveries||[]).length;
   if(input.text||input.action){
-    if(input.text)input.infer=!!config.enabled;
+    if(input.text)input.infer=true;
     const p=player(),x=p.x;
     if(!range(p))return toast('End your turn until awake.');
     if(!act(state,input)){
@@ -183,38 +205,39 @@ async function turn(input={},retry=false){
     else if(!input.text&&p.plan&&!remaining(p))toast('Out of AP. End turn, then continue the route.');
     return;
   }
+  if(!configured(config))return dialog('AI setup required','Settings',sub('Choose a provider and model to advance the turn. Your current actions are saved.')+row(btn('settings','Open settings','primary')));
   const next=retry?historyLog.retry(state):structuredClone(state);
   if(!next)return;
   controller=new AbortController();busy=true;render();
   const signal=controller.signal;
-  let warning='',generated=false;
+  let generated=false;
   try{
-    await advance(next,{},config.enabled?async(s,a,asked,check)=>{
-      if(warning)return;
-      $('#mode').textContent=a.name+' is thinking…';
-      try{const response=await choose({...config,inspect:({body,tokens,output,limit,trimmed})=>{
+    await advance(next,{},async(s,a,asked,check)=>{
+      $('#mode').textContent=identity(s,a)+' is thinking…';
+      const response=await choose({...config,inspect:({body,tokens,output,limit,trimmed})=>{
         lastRequests.set(scope,{body,tokens,output,limit,trimmed,name:a.name,turn:s.turn});
-      }},s,a,asked,check,signal);generated=true;return response}
-      catch(err){
-        if(signal.aborted)throw err;
-        warning=(/^(Provider HTTP|Context too small)/.test(err.message)?err.message.replace(/\.$/,''):'Invalid model response')+'. Continued locally.';
-      }
-    }:null);
+      }},s,a,asked,check,signal);
+      generated=true;return response;
+    });
     if(!signal.aborted){
       if(generated)delete next.direction;
       state=next;
       save(retry?'retry':'round');view.follow();
-      if(warning)toast(warning);
-      else if((state.discoveries||[]).length>before)toast('New draft · Catalog → Actions');
+      if((state.discoveries||[]).length>before)toast('New draft · Catalog → Actions');
     }
-  }catch(err){toast(signal.aborted?'Turn cancelled.':'Turn failed.');if(!signal.aborted)console.error(err)}
+  }catch(err){
+    if(signal.aborted)toast('Turn cancelled.');
+    else dialog('AI turn failed','CircleAlert','<p class="alertBox">'+esc(errorMessage(err))+'</p>'+
+      sub('The turn and clock are unchanged. Trying again sends a new request.')+
+      row(btn('retryFailed:'+(retry?'retry':'turn'),icon('RefreshCw',15)+' Try again','primary')+btn('settings','Settings')));
+  }
   finally{busy=false;render()}
 }
 function tap(q){
   if(busy)return;
   const {x,y}=q,t=tile(state,x,y),a=occupant(state,x,y),p=player();
   if(!t)return toast('Open the mini map to travel.');
-  if(editing&&placing)return positionAt(x,y);
+  if(placing)return positionAt(x,y);
   if(building){
     if(tagging)return labelRoom(x,y);
     if(!paint(state,x,y,brush))return toast('This tile is occupied.');
@@ -271,7 +294,7 @@ function showMenu(id=selected){
     if(saveFailed)return;
   }
   panel.close();
-  building=false;tagging=false;placing=null;$('#buildbar').hidden=true;
+  building=false;tagging=false;cancelPlacement();$('#buildbar').hidden=true;
   document.body.className='lobby';lobby.hidden=false;
   selected=menuContents(lobby,archive,id,{esc,btn});
   try{localStorage.setItem(currentKey,selected)}catch{}
@@ -281,7 +304,7 @@ function enter(data,design=false,hideMenu=true){
   editing=design;scope=design?'design-'+selected:slot.id;
   historyLog=timeline();
   target.value='';draft();panel.close();
-  $('main').className='';building=false;tagging=false;placing=null;$('#buildbar').hidden=true;
+  $('main').className='';building=false;tagging=false;cancelPlacement();$('#buildbar').hidden=true;
   if(hideMenu){
     document.body.className=editing?'design':'';
     lobby.hidden=true;
@@ -314,35 +337,113 @@ function designMode(section){
   if(section==='build')return build(true);
   if(section==='characters')return castDialog();
   if(section==='catalog')return catalog();
+  if(section==='story')return notesDialog();
+}
+function cancelPlacement(){
+  placing=null;$('#placement').hidden=true;
 }
 function placeActor(id){
   const a=state.people[id];
-  if(a.node!==state.node)return;
-  panel.close();placing=id;
-  toast('Tap an empty starting tile for '+a.name+'.');
+  panel.close();placing=id;$('main').classList.remove('expanded');
+  const banner=$('#placement');
+  banner.innerHTML=icon('Crosshair',17)+'<span>Choose a tile for '+esc(identity(state,a))+'</span>'+btn('cancelPlacement',icon('X',16),'','Cancel placement');
+  banner.hidden=false;
 }
 function positionAt(x,y){
-  const a=state.people[placing];
-  if(!a||occupant(state,x,y)||!walkable(state,x,y,a)||tile(state,x,y).obj==='door')return toast('Choose an empty floor tile.');
-  Object.assign(a,{x,y,seated:false});placing=null;commit('build');
+  const id=placing;
+  if(!teleport(state,id,x,y))return toast('Choose a free tile, seat or bed.');
+  cancelPlacement();commit(editing?'build':'teleport');
+  if(id===state.controlled)view.follow();
+  toast('Placed '+identity(state,state.people[id])+' · '+x+', '+y);
 }
 function designRegion(n){
   if(!nodes(state)[n])return;
   state.node=n;panel.close();view.reset();render();
 }
-function notesDialog(){
-  form('Story notes','NotebookText',sub('Shared story direction for AI turns in this world. For private facts, use the Memory tab of one character.')+
+function facingIcon(k,size=18){
+  const angle=Object.keys(bearings).indexOf(k)*45-90;
+  return '<span class="bearing" style="transform:rotate('+angle+'deg)">'+icon('ArrowRight',size)+'</span>';
+}
+function compass(id){
+  const a=state.people[id];
+  const directions=['NW','N','NE','W','','E','SW','S','SE'];
+  dialog('Face direction','Crosshair',row(face(a)+'<div><strong>'+esc(identity(state,a))+'</strong><br><small>Facing '+bearings[a.facing][2]+' · 0 AP</small></div>')+
+    '<div class="compass">'+directions.map(k=>k?btn('faceDir:'+id+':'+k,facingIcon(k,21)+k,k===a.facing?'active':'',bearings[k][2]):face(a)).join('')+'</div>'+
+    sub('North is up. Walking turns you toward your last step. A voice can carry from behind you, but a facial expression needs a clear view.')+row(btn('person:'+id,'Back to character')));
+}
+function logEditor(ids){
+  const group=ids.split(',').map(id=>state.log.find(e=>e.id===+id)).filter(Boolean);
+  if(!group.length)return;
+  const first=group[0];
+  form('Edit message','Pencil',row('<strong>'+esc(first.name||'Scene')+'</strong><small>Turn '+first.turn+(first.time?' · '+first.time:'')+'</small>')+
+    group.map(e=>'<section class="logPart">'+row(area(({act:'Action',say:'Speech'})[e.kind]||'Scene','event'+e.id,e.text,2)+
+      btn('dropPart:'+e.id,icon('Trash2',16),'danger','Remove this part'))+'</section>').join('')+
+    sub('Changes update the log, witnesses’ memories and pending replies. Past moves stay in place. Use Undo to restore the previous text.')+
+    row(btn('deleteLog:'+ids,icon('Trash2',16)+' Delete message','danger')),d=>{
+      for(const e of group){
+        const text=d['event'+e.id];
+        if(text!==undefined&&!text.trim())throw Error('Write a line or remove its part.');
+      }
+      for(const e of group)if(d['event'+e.id]!==e.text)changeLine(state,e.id,d['event'+e.id]??null);
+      panel.close();commit('dialogue');
+    });
+}
+function noteTab(id){
+  for(const node of panel.querySelectorAll('[data-page]')){
+    const key=node.dataset.page;
+    node.hidden=key!==id;
+    $('[data-do="noteTab:'+key+'"]').classList.toggle('active',key===id);
+  }
+  $('.content').scrollTop=0;
+}
+function notesDialog(tab='author'){
+  const now=clock(state);
+  form('Story & time','NotebookText','<section data-page="author">'+
     row(area('Author’s note','notes',state.notes,5))+
     row(select('Scene pace','pace',[['natural','Natural'],['slow','Slow burn'],['brisk','Brisk']],state.options.pace)+
       select('Tone','tone',[['character','Character default'],['warm','Warm'],['tense','Tense'],['playful','Playful'],['reflective','Reflective']],state.options.tone))+
     row(area('Next AI turn only','direction',state.direction,3))+
-    sub('This cue is used once for the next AI round. It stays out of the scene log.'),d=>{
+    sub('This cue is used once on the next AI round. It stays out of the scene log.')+'</section>'+
+    '<section data-page="memory">'+row(area('Global memory / world context','worldContext',state.worldContext,9))+
+    sub('Shared setting and history sent to every character in this story. Use a character’s Card for their description and Memory for private facts.')+'</section>'+
+    '<section data-page="clock"><div class="timepiece">'+icon('Moon',26)+'<div><small id="dayLabel"></small><b id="clockLabel"></b></div></div>'+
+    row(field('Day','day',now.day,'number')+field('Local time','time',now.time,'time'))+
+    '<div class="presets">'+[['06','Dawn'],['12','Noon'],['18','Evening'],['23','Night']].map(([h,l])=>btn('setHour:'+h,l)).join('')+'</div>'+
+    row(field('Minutes per turn','step',now.minutesPerTurn,'number'))+
+    sub('Use 0 to pause the clock. Only a completed turn advances time. Changing the clock keeps AP and effect timers intact.')+
+    (editing?'':row(btn('order',icon('ListOrdered',16)+' Turn order')))+'</section>',d=>{
+      const before=state.time;
+      setTime(state,+d.day,d.time,+d.step);
+      if(editing){
+        const {day,time}=clock(state);
+        for(const line of state.log)Object.assign(line,{day,time});
+        for(const a of Object.values(state.people))for(const line of a.memory)Object.assign(line,{day,time});
+      }
       state.options.pace=d.pace;state.options.tone=d.tone;
       if(d.direction.trim())state.direction=d.direction.trim().slice(0,800);else delete state.direction;
-      state.notes=d.notes.slice(0,1800);panel.close();commit();
+      state.notes=d.notes.slice(0,1800);state.worldContext=d.worldContext.trim();
+      panel.close();commit(state.time.minutes===before?.minutes?'notes':'clock');
     });
-  $('[name=notes]').maxLength=1800;
-  $('[name=direction]').maxLength=800;
+  $('.content').insertAdjacentHTML('beforebegin',tabbar([['author','Author’s note'],['memory','Global memory'],['clock','Clock']],tab,'noteTab:'));
+  const f=$('#panel form').elements;
+  $('#panel form').addEventListener('invalid',e=>noteTab(e.target.closest('[data-page]').dataset.page),true);
+  f.notes.maxLength=1800;f.direction.maxLength=800;
+  Object.assign(f.day,{min:1,max:999999,required:true});Object.assign(f.step,{min:0,max:1440,required:true});f.time.required=true;
+  f.day.oninput=f.time.oninput=()=>{
+    const preview={};
+    try{setTime(preview,+f.day.value,f.time.value,0)}catch{return}
+    const t=clock(preview);
+    $('#dayLabel').textContent='Day '+t.day+' · '+t.period;
+    $('#clockLabel').textContent=t.time;
+    $('.timepiece svg').outerHTML=icon(t.period==='Night'?'Moon':'Sun',28);
+  };
+  f.day.oninput();noteTab(tab);
+}
+function hearingControls(o){
+  return '<div id="acoustics">'+[
+    ['hearingScale','Hearing multiplier',1,3,.1],['wallLoss','Wall sound loss',17,48,1],['doorLoss','Closed door loss',14,48,1]
+  ].map(([key,label,base,max,step])=>'<label>'+label+'<output></output><input type="range" name="'+key+'" min="0" max="'+max+'" step="'+step+'" value="'+(o[key]??base)+'" data-base="'+base+'"></label>').join('')+
+    row(btn('resetSound',icon('RotateCcw',15)+' Defaults'))+sub('Higher loss blocks more sound. At 1× the advanced sound budget is 24. Open doors cost no extra sound.')+'</div>';
 }
 function mapDialog(){
   dialog('Region map','Map', '<canvas id="bigmap" width="128" height="128"></canvas>'+
@@ -449,49 +550,73 @@ function wireGeneration(f){
 function settingsDialog(){
   const o=state.options;
   form('Settings','Settings','<div id="general">'+row('<h3>Model connection</h3>')+
-    row(check('Enable AI turns','enabled',config.enabled))+
+    sub('AI is required for turns. The provider, model and key are saved across worlds in this browser. Only save credentials on a trusted device.')+
+    '<div id="storageStatus" role="status">'+esc(storageWarning)+'</div>'+
     row(select('Provider','provider',Object.entries(providers).map(([id,v])=>[id,v[0]]),config.provider))+
     row(field('API base URL','url',config.url,'url',240))+
-    row(field('API key · this tab only','key',config.key,'password',500))+
+    row(field('API key','key','','password',500)+btn('forgetDevice',icon('Trash2',15)+' Forget connection','danger'))+
     row(field('Model ID','model',config.model,'text',180)+btn('models',icon('RefreshCw',15)+' Fetch models'))+
     '<div id="modelList" hidden></div><div id="modelStatus" aria-live="polite"></div>'+
     row(select('Requests per turn','budget',[1,2,3,4,5].map(i=>[i,i]),o.budget))+
     '<div id="effort">'+select('Thinking effort','effort',[['default','Provider default'],['low','Low'],['medium','Medium'],['high','High']],config.effort)+
     sub('Extra thinking can take longer and cost more. Only the final response enters play.')+'</div>'+
-    sub('AI sends notes, character context, observations and relevant memories to the selected provider. Requests can cost money. Use a trusted URL. Local mode needs no key.')+
+    sub('AI sends notes, character context, observations and relevant memories to the selected provider. Requests can cost money. Use a trusted URL.')+
     '<hr>'+row(check('Show neighboring regions','neighbors',o.neighbors)+check('Tile grid','grid',o.grid)+check('Character names','labels',o.labels)+check('Room names on map','roomNames',o.roomNames))+
     row(field('Status check interval in turns (0 disables)','interval',o.interval,'number'))+
     row(btn('help',icon('CircleHelp')+' Help')+(editing?'':btn('reset',icon('RotateCcw')+' Start a new game')))+'</div>'+
     '<div id="hearing" hidden>'+row(select('Hearing mode','hearing',[
       ['all','Everything'],['classic','Classic'],['flow','Advanced']],o.hearing))+
     sub('Everything lets every character hear speech across regions. Inactive regions stay paused. Classic uses distance and line of sight. Advanced carries sound along open paths, with loss through walls and closed doors.')+
-    '<hr>'+row(check('Show hearing area on map','overlay',o.overlay))+
+    hearingControls(o)+'<hr>'+row(check('Show hearing area on map','overlay',o.overlay))+
     row(select('Listener','listener',[['','All local NPCs'],...local(state).map(a=>[a.id,a.name])],o.listener))+
     '<div class="scale"></div><div class="legend"><span>Silent</span><span>Unlikely</span><span>Certain</span></div>'+
-    sub('The combined map shows the best chance among local NPCs. Each listener rolls once per spoken line. Hearing does not force a reply.')+'</div>'+generationTabs(),d=>{
-      if(d.enabled&&!d.model.trim()&&!['horde','kobold'].includes(d.provider))throw Error('Choose a model.');
+    sub('The combined map shows the best chance among local NPCs. Each listener rolls once per spoken line. Hearing does not force a reply.')+'</div>'+generationTabs(),async d=>{
       endpoint(d.url);
       const generation=optionsFrom(d);
       if(generation.context&&generation.maxTokens>=generation.context)throw Error('Max output must be smaller than Max context.');
       try{localStorage.setItem(generationKey,JSON.stringify(generation))}catch{toast('Generation settings kept for this page only.')}
-      config={enabled:!!d.enabled,provider:d.provider,url:d.url.trim(),model:d.model.trim(),key:d.key.trim(),effort:d.effort};
-      try{sessionStorage.setItem(settings,JSON.stringify(config))}catch{toast('Connection kept for this page only.')}
+      config={provider:d.provider,url:d.url.trim(),model:d.model.trim(),key:d.key.trim(),effort:d.effort};
+      const form=$('#panel form');
+      form.querySelector('[type=submit]').disabled=true;
+      try{await saveConnection(config);storageWarning=''}
+      catch{storageWarning='Connection kept only until this page closes. Check browser storage or use localhost / HTTPS.';toast(storageWarning)}
       config.generation=generation;
-      Object.assign(o,{hearing:d.hearing,overlay:!!d.overlay,listener:d.listener,roomNames:!!d.roomNames,grid:!!d.grid,labels:!!d.labels,neighbors:!!d.neighbors,interval:Math.max(0,Math.floor(+d.interval)),budget:+d.budget});
-      panel.close();commit();
+      Object.assign(o,{hearing:d.hearing,hearingScale:+d.hearingScale,wallLoss:+d.wallLoss,doorLoss:+d.doorLoss,overlay:!!d.overlay,listener:d.listener,roomNames:!!d.roomNames,grid:!!d.grid,labels:!!d.labels,neighbors:!!d.neighbors,interval:Math.max(0,Math.floor(+d.interval)),budget:+d.budget});
+      if(form.isConnected)panel.close();commit();
     });
   $('.content').insertAdjacentHTML('beforebegin',tabbar([['general','General'],['hearing','Hearing'],['parameters','Parameters'],['prompts','Prompts']],'general','settingsTab:'));
   const f=$('#panel form').elements, box=$('#modelList'),status=$('#modelStatus');
   wireGeneration(f);
   const showEffort=()=>{
     $('#effort').hidden=!['openrouter','nano'].includes(f.provider.value);
-    f.context.placeholder=!$('#effort').hidden&&f.effort.value==='high'?'16384':'8192';
+    f.context.placeholder=$('#effort').hidden?'8192':({high:'16384',medium:'12288'})[f.effort.value]||'8192';
   };
   f.effort.onchange=showEffort;
   showEffort();
   f.url.oninput=()=>{f.key.value='';f.model.value='';box.hidden=true;status.textContent=''};
   f.provider.onchange=()=>{f.url.value=providers[f.provider.value][1];f.url.oninput();showEffort()};
-  f.key.autocomplete='off';
+  f.key.autocomplete='off';f.key.value=config.key||'';
+  panel.addEventListener('close',()=>{f.key.value=''},{once:true});
+  $('[data-do=forgetDevice]').onclick=async()=>{
+    try{
+      await forgetConnection();
+      Object.assign(config,defaults,{key:'',model:''});storageWarning='';
+      f.provider.value=config.provider;f.provider.onchange();f.effort.value=config.effort||'default';
+      $('#storageStatus').textContent='Connection removed from this browser.';render();
+    }catch{$('#storageStatus').textContent='Could not forget the saved connection.'}
+  };
+  const sliders=Array.from($('#acoustics').querySelectorAll('input'));
+  for(const slider of sliders){
+    slider.oninput=()=>slider.previousElementSibling.textContent=slider.name==='hearingScale'?Number(slider.value).toFixed(1)+'×':slider.value;
+    slider.oninput();
+  }
+  f.hearing.onchange=()=>{
+    $('#acoustics').hidden=f.hearing.value==='all';
+    for(const slider of sliders.slice(1))slider.parentElement.hidden=f.hearing.value!=='flow';
+  };
+  f.hearing.onchange();
+  $('[data-do=resetSound]').onclick=()=>{for(const el of sliders){el.value=el.dataset.base;el.oninput()}};
+
   const button=$('[data-do=models]');
   button.onclick=async()=>{
     const draft=Object.fromEntries(new FormData($('#panel form')));
@@ -512,14 +637,14 @@ function settingsDialog(){
       box.hidden=false;
       f.available.onchange=()=>f.model.value=f.available.value;
       status.textContent=ids.length+' models found.';
-    }catch(err){status.textContent=err.message.startsWith('Provider HTTP')?err.message:'Could not load models. Check URL, key and browser access.'}
+    }catch(err){status.textContent=errorMessage(err)}
     finally{button.disabled=false}
   };
 }
 function castDialog(){
   dialog('Characters','Users',list(state.order.map(id=>{
     const a=state.people[id];
-    return btn('person:'+id,face(a)+'<span><strong>'+esc(a.name)+(a===player()?' · Playing':'')+'</strong><small>'+esc(locationName(state,a))+' · '+esc(a.mood)+'</small></span><span class="push">'+icon('ChevronRight')+'</span>');
+    return btn('person:'+id,face(a)+'<span><strong>'+esc(identity(state,a))+(a===player()?' · Playing':'')+(a.id===mainId(state)?' · Main':'')+'</strong><small>'+esc(locationName(state,a))+' · '+esc(a.mood)+'</small></span><span class="push">'+icon('ChevronRight')+'</span>');
   }).join(''))+row(btn('newperson',icon('UserPlus')+' New character','primary')+btn('generatePerson',icon('Sparkles',16)+' Generate with AI')+btn('order',icon('ListOrdered')+' Turn order')));
 }
 function handle(action){
@@ -527,8 +652,8 @@ function handle(action){
   if(cmd==='close')return panel.close();
   if(busy)return cmd==='end'?controller.abort():toast('Finish the current turn first.');
   if(editing&&building&&['cast','book','travel','settings'].includes(cmd))build(false);
-  if(cmd!=='placeActor')placing=null;
-  if(building&&!editing&&['notes','travel','cast','book','order','settings','person'].includes(cmd))return toast('Finish building first.');
+  if(placing&&!['placeActor','in','out','center','focus'].includes(cmd))cancelPlacement();
+  if(building&&!editing&&['clock','notes','travel','cast','book','order','settings','person'].includes(cmd))return toast('Finish building first.');
   const main=$('main');
   switch(cmd){
     case 'map': main.className='';build(false);view.reset();return;
@@ -546,6 +671,26 @@ function handle(action){
     case 'tryAction':return useAction(state.discoveries[+id]);
     case 'useAction':return useAction(state.catalog.actions[id],k);
     case 'notes':return notesDialog();
+    case 'clock':return notesDialog('clock');
+    case 'noteTab':return noteTab(id);
+    case 'setHour':{
+      const t=$('#panel [name=time]');t.value=id+':00';return t.oninput();
+    }
+    case 'retryFailed':panel.close();return turn({},id==='retry');
+    case 'editLog':return logEditor(id);
+    case 'dropPart':return $('#panel [name=event'+id+']').closest('section').remove();
+    case 'deleteLog':return dialog('Delete message?','Trash2',sub('Remove this message from the log and the memories of its witnesses?')+
+      row(btn('editLog:'+id,'Cancel')+btn('confirmLog:'+id,'Delete','danger')));
+    case 'confirmLog':
+      for(const key of id.split(','))changeLine(state,+key,null);
+      panel.close();return commit('dialogue');
+    case 'main':
+      if(state.mainCharacter===id)delete state.mainCharacter;
+      else state.mainCharacter=id;
+      commit('perspective');profile(id);return;
+    case 'facing':return compass(id);
+    case 'faceDir':turnTo(state.people[id],k);commit('facing');return profile(id);
+
     case 'wrap':{
       if(message.disabled)return;
       const mark=id==='say'?'"':'*';
@@ -647,8 +792,8 @@ function handle(action){
       '<h3>Words and actions</h3>'+sub('Select someone or use their name. Put speech in double quotes. Describe actions in plain text or between asterisks. Try: *You open your arms.* “Alice, come hug me.” Or type: I walk to Alice.')+
       '<h3>Shared actions</h3>'+sub('Try *You thumb wrestle with Alice.* Use Catalog → Actions to check duration and distance. You move into range automatically. Use End on the activity card or move apart. To interrupt a trip, say “Come back” or “Stop here” within hearing range.')+
       '<h3>Movement</h3>'+sub('Tap a tile or use WASD and Q/E/Z/C for diagonals. A step costs 1 AP. Chat and interactions are free. Only End turn or Space advances time. Continue resumes a longer route after AP refills. Tap a character to swap places or take control.')+
-      '<h3>Worlds and turns</h3>'+sub('Use Worlds to switch saves. Pan by dragging. The mini map opens travel and room controls. Tap the turn counter to change the order. Space waits a turn. In Build, use Label inside an enclosed room with a door. Try the hearing overlay in Settings. The arrows undo and redo. Regenerate repeats the last AI turn. Ctrl+Up revises your last line. Ctrl+Enter ends the turn.')+
-      '<h3>Characters</h3>'+sub('Change feelings in Mind. Lock a relationship to prevent automatic edits. Use Memory to pin lasting facts. The gear fills gaps using local matching or an extra AI request.'));
+      '<h3>Worlds and turns</h3>'+sub('Use Worlds to switch saves. Pan by dragging. The mini map opens travel and room controls. Tap the clock to adjust time or open turn order. Tap a pencil to edit or delete a message. Space waits a turn. In Build, use Label inside an enclosed room with a door. Try the hearing overlay in Settings. The arrows undo and redo. Regenerate repeats the last AI turn. Ctrl+Up revises your last line. Ctrl+Enter ends the turn.')+
+      '<h3>Characters</h3>'+sub('Change feelings in Mind. Lock a relationship to prevent automatic edits. Use Memory to pin lasting facts. The gear fills gaps using an extra AI request. Card sets personality and voice. Pin a main character for second-person narration, or leave it unpinned to follow Control.'));
   }
 }
 document.addEventListener('click',e=>{
@@ -689,6 +834,7 @@ function revise(confirmed=false){
 }
 window.onkeydown=e=>{
   if(!lobby.hidden)return;
+  if(placing&&e.key==='Escape'){cancelPlacement();return}
   if(!panel.open&&!building&&!busy&&(e.ctrlKey||e.metaKey)){
     if(e.key==='Enter'){e.preventDefault();return turn()}
     if(e.key==='ArrowUp'){e.preventDefault();return revise()}
@@ -697,8 +843,8 @@ window.onkeydown=e=>{
     }
   }
   if(panel.open||e.ctrlKey||e.altKey||e.metaKey||/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;
-  if(e.key==='Escape'){if(building)build(false);$('main').className='';return}
-  if(busy||e.repeat)return;
+  if(e.key==='Escape'){cancelPlacement();if(building)build(false);$('main').className='';return}
+  if(busy||e.repeat||placing)return;
   if(e.key===' '){e.preventDefault();return turn()}
   if(e.key==='b')return handle('build');
   if(building||editing)return;
@@ -716,13 +862,14 @@ function newPerson(draft={},brief=''){
   const looks=colors.map((_,i)=>'<label style="min-width:38px;flex:0">'+face({id:'',look:i,name:''})+'<input type="radio" name="look" value="'+i+'" '+(!i?'checked':'')+'></label>').join('');
   form('New character','UserPlus',(brief?row(btn('reviseCharacter','Revise idea')):'')+
     row(field('Name','name',draft.name,'text',24)+field('Mood','mood',draft.mood||'Calm','text',40))+
-    row(looks)+row(area('Character description','raw',draft.raw))+row(field('Goal','goal',draft.goal,'text',180)),d=>{
+    row(looks)+row(area('Character description','raw',draft.raw))+row(check('Share this card with characters who can see me','publicCard',true))+row(field('Goal','goal',draft.goal,'text',180)),d=>{
     if(!d.name.trim())throw Error('Enter a name.');
     const [x0,y0]=nodes(state)[state.node].spawn;
     const p=player().node===state.node?player():{x:x0,y:y0}, id=crypto.randomUUID();
     for(let r=1;r<=12;r++)for(let x=p.x-r;x<=p.x+r;x++)for(let y=p.y-r;y<=p.y+r;y++){
       if(walkable(state,x,y,p)&&!occupant(state,x,y)&&!tile(state,x,y).obj){
         state.people[id]=person(id,d.name.trim(),x,y,state.node,+d.look,d.raw,d.goal,[],d.mood||'Calm');
+        state.people[id].publicCard=!!d.publicCard;
         state.order.push(id);commit();return profile(id);
       }
     }
@@ -732,7 +879,7 @@ function newPerson(draft={},brief=''){
 }
 function profile(id,tab=0){
   const a=state.people[id],c=state.catalog;
-  const tabs=tabbar(Object.entries(['Overview','Mind','Outfit','Memory','Raw']),tab,'person:'+id+':');
+  const tabs=tabbar(Object.entries(['Overview','Mind','Outfit','Memory','Card']),tab,'person:'+id+':');
   function heading(key,title,actions=''){
     return row('<h3 class="grow">'+title+'</h3>'+actions+
       btn('lock:'+id+':'+key,icon(a.locked[key]?'Lock':'LockOpen',15),a.locked[key]?'active':'','Lock automatic updates')+
@@ -755,33 +902,48 @@ function profile(id,tab=0){
     const summary=current?'<hr><h3>'+esc(current.name)+' · '+esc(current.status)+'</h3>'+
       sub(esc(state.people[current.with]?.name||'Former partner')+' · '+current.turns+' turn'+(current.turns===1?'':'s')+
         (current.reason?' · '+esc(current.reason):'')):'';
-    html=row(face(a)+'<div class="grow"><strong>'+esc(a.name)+'</strong><br><small>'+esc(locationName(state,a))+' · '+a.x+', '+a.y+' · '+remaining(a)+' AP</small></div>'+
-      (editing&&a.node===state.node?btn('placeActor:'+id,'Set position','primary'):
-        !editing&&a.node===state.node&&a!==player()?btn('talk:'+id,icon('MessageCircle',16)+' Talk','primary'):''))+summary+
+    html=row(face(a)+'<div class="grow"><strong>'+esc(identity(state,a))+(mainId(state)===id?' · Main':'')+(a.lying?' · Lying down':'')+'</strong><br><small>'+esc(locationName(state,a))+' · '+a.x+', '+a.y+' · '+remaining(a)+' AP</small></div>'+
+      (!editing&&a.node===state.node&&a!==player()?btn('talk:'+id,icon('MessageCircle',16)+' Talk','primary'):''))+summary+
+      '<div class="sceneTools">'+btn('placeActor:'+id,icon('Crosshair',16)+(editing?' Set position':' Teleport'))+
+      btn('facing:'+id,facingIcon(a.facing)+' Face '+bearings[a.facing][2],'','Face direction · 0 AP')+
+      btn('main:'+id,state.mainCharacter===id?'Unpin main character':'Make main character',state.mainCharacter===id?'active':'','Use second-person narration for this character. Unpin to follow Control.')+'</div>'+
       '<hr>'+heading('profile','Identity',btn('edit:'+id+':profile',icon('Pencil',15),'','Edit'))+
       sub('Age '+(a.age||'—')+' &nbsp; · &nbsp; Height '+(a.height||'—')+' cm &nbsp; · &nbsp; Weight '+(a.weight||'—')+' kg')+
       '<hr>'+group('perks')+'<hr>'+group('effects');
     if(a!==player())html+='<hr>'+row(btn('control:'+id,icon('UserRound',16)+(editing?' Start as':' Control'))+
       (!editing&&a.node===state.node?btn('walk:'+a.x+':'+a.y,'Move here / swap')+btn('personActions:'+id,icon('Hand',16)+' Actions'):'')+
       btn('deleteActor:'+id,icon('Trash2',15)+' Remove','danger'));
-    if(!editing&&a.seated&&a===player())html+=row(btn('stand','Stand up'));
+    if(!editing&&a===player()){
+      if(a.seated||a.lying)html+=row(btn('stand','Stand up'));
+      else if(tile(state,a.x,a.y)?.obj==='bed')html+=row(btn('use:'+a.x+':'+a.y+':rest','Lie down'));
+    }
   } else if(tab===1){
-    const partners=state.order.filter(v=>v!==id).map(v=>[v,state.people[v].name]);
+    const partners=state.order.filter(v=>v!==id).map(v=>[v,identity(state,state.people[v])]);
     html=row('<h3 class="grow">'+esc(a.mood)+'</h3>'+btn('edit:'+id+':mind',icon('Pencil',16)+' Edit'))+
       '<h3>Goal</h3>'+sub(esc(a.goal||'Not set'))+(a.plan?sub('On the way · '+esc(a.plan.room||objects[a.plan.object]||state.people[a.plan.target]?.name||a.plan.action)):'')+
       '<h3>Motivation</h3>'+sub(esc(a.motivation||'Not set'))+
       '<hr>'+row(select('Feelings toward','other',partners,partners[0]?.[0]))+'<div id="bonds"></div>';
   }else if(tab===2){
-    html=wardrobe(a,c.clothes,{esc,btn})+'<hr>'+group('perks',true);
+    html=wardrobe({...a,name:identity(state,a)},c.clothes,{esc,btn})+'<hr>'+group('perks',true);
   }else if(tab===3){
     html='<form id="longterm">'+row(area('Pinned facts · always included','pins',a.pins,3))+
       row(submit('Save memory'))+'</form><hr><h3>Remembered facts</h3>'+
       (a.facts.length?a.facts.slice().reverse().map(f=>'<p><small>Turn '+f.turn+'</small> '+esc(f.text)+'</p>').join(''):sub('No facts yet.'))+
       '<hr><h3>Recent observations</h3>'+logRows(a.memory);
   }else{
-    html='<form id="raw">'+row(area('Raw character description','raw',a.raw,9))+row(check('Include in model context and auto-fill','include',a.include))+row(submit())+'</form>';
+    html='<form id="raw">'+row(field('Name','name',a.name,'text',24))+
+      row(field('Age','age',a.age,'number')+field('Height (cm)','height',a.height,'number')+field('Weight (kg)','weight',a.weight,'number'))+
+      row(area('Character description','raw',a.raw,5))+row(area('Personality & values','personality',a.personality,3))+
+      row(area('Mannerisms & movement','mannerisms',a.mannerisms,2))+row(area('Example dialogue · voice reference','example',a.example,3))+
+      row(check('Include card in AI context and auto-fill','include',a.include))+
+      row(check('Share this card with characters who can see me','publicCard',a.publicCard))+
+      sub('Keep secrets in Memory. Shared cards can be read in full, even from behind.')+row(submit('Save character'))+'</form>';
   }
-  dialog(a.name,'UserRound',html,tabs);
+  dialog(identity(state,a),'UserRound',html,tabs);
+  if(tab===4){
+    $('[name=raw]').maxLength=6000;
+    for(const k of ['personality','mannerisms','example'])$('#raw').elements[k].maxLength=1200;
+  }
   if(tab===2)wireWardrobe(panel,a,c.clothes,esc);
   if(tab===1){
     const sel=$('[name=other]');
@@ -812,7 +974,11 @@ function profile(id,tab=0){
   }
   if(tab===4)$('#raw').onsubmit=e=>{
     e.preventDefault();
-    const form=e.currentTarget.elements;a.raw=form.raw.value;a.include=form.include.checked;
+    const d=Object.fromEntries(new FormData(e.currentTarget));
+    if(!d.name.trim()||['age','height','weight'].some(k=>d[k]&&!(+d[k]>0&&+d[k]<1000))){
+      $('.error').textContent='Check the name and numeric values.';return;
+    }
+    Object.assign(a,d,{name:d.name.trim(),include:!!d.include,publicCard:!!d.publicCard});
     commit();profile(id);
   };
 }
@@ -829,7 +995,9 @@ async function autoFill(id,section){
   const a=state.people[id];
   if(a.locked[section]){$('.error').textContent='Automatic updates are locked.';return}
   const marker=$('.error');
-  marker.textContent=config.enabled?'Asking the model…':'Matching…';
+  if(!configured(config)){marker.textContent='Choose a model in Settings.';return}
+  if(marker.dataset.loading)return;
+  marker.dataset.loading='1';marker.textContent='Asking the model…';
   const abort=new AbortController();
   const stop=()=>abort.abort();
   panel.addEventListener('close',stop,{once:true});
@@ -839,8 +1007,8 @@ async function autoFill(id,section){
     if(!marker.isConnected||abort.signal.aborted)return;
     if(count){Object.assign(a,snapshot);commit();profile(id,section==='clothes'?2:0)}
     $('.error').textContent=count?count+' fields filled.':'No new matches.';
-  }catch{marker.textContent='Auto-fill failed. Check your connection.'}
-  finally{panel.removeEventListener('close',stop)}
+  }catch(err){marker.textContent=errorMessage(err)}
+  finally{delete marker.dataset.loading;panel.removeEventListener('close',stop)}
 }
 function editEntry(id,kind,which){
   const a=state.people[id],defs=state.catalog[kind],gear=kind==='clothes',perk=kind==='perks';
@@ -919,7 +1087,7 @@ function draftAction(i){
   if(o)editDefinition('actions',undefined,o,undefined,o);
 }
 function characterIdea(brief=''){
-  if(!config.model?.trim()&&!['kobold','horde'].includes(config.provider))
+  if(!configured(config))
     return dialog('Generate character','Sparkles',sub('Choose a provider and model in Settings first. You can also create a character manually.')+
       row(btn('settings','Settings','primary')+btn('newperson','Create manually')));
   form('Generate character','Sparkles',row(area('Describe a character','idea',brief,5))+
@@ -932,7 +1100,7 @@ function characterIdea(brief=''){
       try{
         const draft=await generateCharacter(config,d.idea,abort.signal);
         if(!abort.signal.aborted&&f.isConnected)newPerson(draft,d.idea);
-      }catch(err){if(!abort.signal.aborted)status.textContent='Draft failed. '+err.message}
+      }catch(err){if(!abort.signal.aborted)status.textContent='Draft failed. '+errorMessage(err)}
       finally{send.disabled=false;panel.removeEventListener('close',stop)}
     },'Generate draft');
   $('[name=idea]').maxLength=1600;
@@ -945,7 +1113,7 @@ function catalog(kind='perks'){
   const defs=state.catalog[kind];
   dialog('Catalog','BookOpen',row('<input aria-label="Search" placeholder="Search catalog…" id="search">'+btn('editdef:'+kind,icon('Plus',16)+' Add','primary'))+
     row(btn('generateDef:'+kind,icon('Sparkles',16)+' Generate with AI')+
-      (kind==='clothes'?'':'<label class="defaultGlobal" title="For new perks, status effects and actions"><input name="globalDefault" type="checkbox" '+
+      ('<label class="defaultGlobal" title="For new entries in all four catalogs"><input name="globalDefault" type="checkbox" '+
         (localStorage.getItem(globalDefault)==='on'?'checked':'')+'>Global by default</label>'))+
     (kind==='actions'?'<div id="discover">'+discovered()+'</div>':'')+'<div class="list" id="results"></div>',tabbar(Object.entries(catalogs),kind,'book:'));
   if($('nav [data-do=book]').classList.contains('hasDraft'))$('[data-do="book:actions"]').classList.add('hasDraft');
@@ -969,8 +1137,7 @@ function catalog(kind='perks'){
   };search.oninput();
 }
 function definitionIdea(kind,brief=''){
-  const ready=config.model?.trim()||['kobold','horde'].includes(config.provider);
-  if(!ready)return dialog('Generate with AI','Sparkles',sub('Choose a provider and model in Settings first. AI turns can stay disabled.')+
+  if(!configured(config))return dialog('Generate with AI','Sparkles',sub('Choose a provider and model in Settings first.')+
     row(btn('settings','Settings','primary')+btn('book:'+kind,'Back')));
   form('Generate · '+catalogs[kind],'Sparkles',row(area('Describe the entry you want','idea',brief,5))+
     sub('Only your idea and the catalog format are sent to '+esc(config.model||config.provider)+'. This request may cost money. You can review and edit the result before saving.'),async d=>{
@@ -983,7 +1150,7 @@ function definitionIdea(kind,brief=''){
         const draft=await generateDefinition(config,kind,d.idea,abort.signal);
         if(form.isConnected&&!abort.signal.aborted)editDefinition(kind,undefined,draft,d.idea);
       }catch(err){
-        if(!abort.signal.aborted)status.textContent='Draft failed. '+err.message;
+        if(!abort.signal.aborted)status.textContent='Draft failed. '+errorMessage(err);
       }finally{
         panel.removeEventListener('close',stop);
         send.disabled=false;form.elements.idea.readOnly=false;
@@ -995,7 +1162,7 @@ function editDefinition(kind,id,draft,brief,source){
   const defs=state.catalog[kind],o=draft||defs[id]||{color:'#eac37d',duration:4},perk=kind==='perks';
   const review=draft?row('<strong class="grow">'+(source?'Discovered':'AI draft')+' · Not saved</strong>'+(brief?btn('reviseIdea','Revise idea'):'')):'';
   const share=!!o.global||!id&&localStorage.getItem(globalDefault)==='on';
-  const sharing=kind==='clothes'?'':'<label class="scopeControl"><span><strong>Global</strong><small>'+
+  const sharing='<label class="scopeControl"><span><strong>Global</strong><small>'+
     (o.global?'Edits apply to all worlds. Switch off to stop sharing and keep a local copy.':'Share this definition with all worlds and saves in this browser.')+
     '</small></span><input name="global" type="checkbox" role="switch" aria-label="Global" '+(share?'checked':'')+'></label>';
   form(catalogs[kind],'BookOpen',review+row(field('Name','name',o.name,'text',kind==='actions'?44:40)+field('Color','color',o.color,'color'))+
@@ -1032,8 +1199,7 @@ function editDefinition(kind,id,draft,brief,source){
         if(o.slot&&d.slot!==o.slot&&Object.values(state.people).some(a=>a.gear[o.slot]===id))throw Error('Unequip this item before moving its slot.');
         def.slot=d.slot;
       }
-      if(kind==='clothes')defs[key]=def;
-      else archive.shared.set(state,kind,key,def,!!d.global);
+      archive.shared.set(state,kind,key,def,!!d.global);
       commit();catalog(kind);
     },draft?'Save to catalog':'Save');
   if(kind==='actions'){

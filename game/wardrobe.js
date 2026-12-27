@@ -85,15 +85,15 @@ export function itemSprite(slot,id,item){
   const uri=c.toDataURL();cache.set(key,uri);return uri;
 }
 
-// A clothed paper doll uses the same face as the board. Unoccupied body
-// slots use a neutral cloth base so all combinations have a legible silhouette.
+// Flat pixel colors from the face palette fill unoccupied layers.
 function paperDoll(a,defs){
   const {c,ctx,r}=surface(64,80),g=a.gear;
-  const color=slot=>g[slot]?dye(slot,g[slot],defs[g[slot]]):'#787581';
+  const skin=['#ffcf95','#ffcea1','#ffcd9d','#ffcb93','#d9996b','#efb181'][a.look];
+  const color=slot=>g[slot]?dye(slot,g[slot],defs[g[slot]]):skin;
   const shirt=g.coat?color('coat'):g.body?color('body'):color('vest');
-  const legs=g.legs?color('legs'):color('lining');
+  const legs=g.legs?color('legs'):g.lining&&g.lining!=='shorts'?color('lining'):skin;
   const dark=tint(shirt,.66),light=tint(shirt,1.18);
-  const boots=g.feet?color('feet'):'#504a58';
+  const boots=g.feet?color('feet'):skin;
   if(g.coat){
     r(14,43,36,23,ink);r(16,45,32,19,dark);r(18,47,28,17,tint(shirt,.48));
   }
@@ -108,16 +108,22 @@ function paperDoll(a,defs){
   }
   r(13,40,38,17,ink);r(11,44,42,14,ink);r(15,41,34,14,shirt);
   r(13,46,38,8,shirt);r(18,39,28,19,ink);r(20,40,24,16,shirt);
-  r(21,43,3,11,light);r(39,43,4,12,dark);
+  if(g.coat||g.body||g.vest){r(21,43,3,11,light);r(39,43,4,12,dark)}
   for(const x of [11,45]){
-    r(x,53,8,9,ink);r(x+1,54,6,6,g.hands?color('hands'):'#dfaa86');
-    r(x+1,52,6,2,dark);r(x+1,46,2,5,light);
+    r(x,53,8,9,ink);r(x+1,54,6,6,g.hands?color('hands'):skin);
+    if(g.coat||g.body){r(x+1,52,6,2,dark);r(x+1,46,2,5,light)}else r(x+1,46,6,8,skin);
+  }
+  // Draw the hem after the torso, so a base layer remains readable on small screens.
+  if(!g.legs&&(g.lining==='shorts'||!g.lining&&g.underwear)){
+    const hem=g.lining?8:5;
+    r(20,55,24,hem,g.lining?color('lining'):color('underwear'));
+    r(20,55,24,1,ink);
   }
   if(g.ring)r(46,57,4,2,color('ring'));
   if(g.coat){
-    r(27,40,10,17,ink);r(29,40,6,17,color('body'));
+    r(27,40,10,17,ink);r(29,40,6,17,dark);
     r(25,42,2,12,light);r(37,42,2,12,light);
-  }else{
+  }else if(g.body){
     r(31,41,2,13,dark);r(31,48,2,2,'#ffe0ab');
   }
   if(g.belt){r(19,52,26,6,ink);r(20,53,24,4,color('belt'));r(29,52,6,6,gold);r(31,54,2,2,ink)}

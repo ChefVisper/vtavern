@@ -2,10 +2,11 @@
 // interactions belong to their story. A local definition can be shadowed
 // by the same ID (e.g. a starter perk) until sharing is turned off.
 const storageKey='vtavern:global:1';
-const kinds=['perks','effects','actions'];
+const kinds=['perks','effects','actions','clothes'];
 const normalize=s=>s.trim().toLocaleLowerCase('tr').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replaceAll('ı','i');
 const plain=({global,local,...data})=>data;
 function inUse(s,kind,id){
+  if(kind==='clothes')return Object.values(s.people).some(a=>Object.values(a.gear).includes(id));
   return kind!=='actions'&&Object.values(s.people).some(a=>a[kind].some(o=>o.id===id));
 }
 function duplicate(defs,id,name){
@@ -31,6 +32,7 @@ export class SharedCatalog{
       }
       const names=new Map(Object.entries(defs).map(([id,o])=>[normalize(o.name),id]));
       for(const [id,o] of Object.entries(globals)){
+        if(kind==='clothes'&&defs[id]&&o.slot!==defs[id].slot&&inUse(s,kind,id))continue;
         const conflict=names.get(normalize(o.name));
         // Independent local entries with the same name take precedence.
         if(conflict&&conflict!==id&&!inUse(s,kind,id))continue;
@@ -57,6 +59,7 @@ export class SharedCatalog{
   set(s,kind,id,definition,enabled){
     if(!kinds.includes(kind))throw Error('This catalog stays local.');
     const defs=s.catalog[kind],old=defs[id],data=plain(definition);
+    if(kind==='clothes'&&old&&old.slot!==data.slot&&(enabled||old.global))throw Error('Create another entry to change the slot of a shared garment.');
     if(duplicate(defs,id,data.name))throw Error('That name is already in this catalog.');
     if(!enabled&&!old?.global){defs[id]=data;return}
     const shared=this.read();

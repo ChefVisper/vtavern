@@ -1,3 +1,4 @@
+import {canReadGesture,clock,direction,identity,sideOf,mainId} from './scene.js';
 import {initialActions} from './actions.js';
 import {zoneAt,invalidateRooms} from './rooms.js';
 import {chance,invalidateSound} from './hearing.js';
@@ -90,6 +91,18 @@ export const tiers = ['I','II','III','IV','V'];
 export const modes = ['Active','Hidden','Resisted'];
 export const slots = {head:'Head',neck:'Neck',hands:'Hands',coat:'Upper outer',body:'Upper inner',vest:'Upper underwear',legs:'Lower outer',lining:'Lower inner',underwear:'Underwear',belt:'Belt',feet:'Feet',ring:'Accessory'};
 export const dimensions = ['Friendship','Trust','Respect','Attraction','Fear','Resentment','Familiarity'];
+export function extraClothes(){
+  return Object.fromEntries([
+    ['gardenHat','Garden hat','head','#b2975d','A straw brim tied with a faded green ribbon.'],
+    ['raincoat','Raincoat','coat','#bc7a40','Amber oilcloth with a deep hood and a wooden toggle.'],
+    ['cardigan','Knit cardigan','coat','#778f7b','Soft sage wool, mended at both elbows.'],
+    ['blouse','Cotton blouse','body','#98b7c5','Sky blue cotton with a row of pearl buttons.'],
+    ['mittens','Mittens','hands','#8c545c','Warm wool joined by a long, braided cord.'],
+    ['scarf','Silk scarf','neck','#9885bd','A violet scarf embroidered with swallows.'],
+    ['slippers','House slippers','feet','#9f7871','Soft felt with a quiet sole.'],
+    ['bracelet','Braided bracelet','ring','#6fbbb1','Two strands of turquoise thread with a silver knot.']
+  ].map(([id,name,slot,color,desc])=>[id,{name,slot,color,desc}]));
+}
 function catalog(){
   const perks={},effects={},clothes={};
   function perk(id,name,desc,color,levels=[],body=false){perks[id]={name,desc,color,levels,body}}
@@ -122,10 +135,10 @@ function catalog(){
     ['cap','Felt hat','head','Wide brim.'],['glove','Gloves','hands','Wool-lined leather.'],
     ['ring','Signet ring','ring','Engraved with a bird.']
   ]) clothes[id]={name,slot,desc,color:'#d9bd94'};
-  return {perks,effects,clothes,actions:initialActions()};
+  return {perks,effects,clothes:{...clothes,...extraClothes()},actions:initialActions()};
 }
 export function person(id,name,x,y,node,look,raw,goal,perks=[],mood='Calm'){
-  return {id,name,x,y,node,look,raw,goal,mood,age:'',height:'',weight:'',motivation:'',include:true,
+  return {id,name,x,y,node,look,raw,goal,mood,facing:'S',publicCard:true,age:'',height:'',weight:'',motivation:'',include:true,
     perks:perks.map(k=>({id:k,mode:'Active',tier:1})),effects:[],facts:[],pins:'',gear:{underwear:'briefs',vest:'vest',body:'shirt',legs:'pants',feet:'boots',belt:'belt'},
     relations:{},memory:[],plan:null,seated:false,locked:{}};
 }
@@ -133,7 +146,7 @@ export function relation(a,id){return a.relations[id]||[20,25,30,0,0,0,15]}
 export function newWorld(world="inn"){
   const cast=[
     person('p','You',32,34,1,0,'A traveler new to the village.','Find a room for the night.',['kind','strong']),
-    person('alice','Alice',28,31,1,1,'A 26-year-old florist and longtime friend of Katie. Has yet to recognize her own jealousy.','Find the missing silver die.',['flowers','jealous'],'Curious'),
+    person('alice','Alice',28,31,1,1,'A 26-year-old florist and longtime friend of Katie.','Find the missing silver die.',['flowers','jealous'],'Curious'),
     person('katie','Katie',26,32,1,2,'Niece of the innkeeper. Often plays dice with Alice.','Convince Alice to play one more round.',['gambler','kind'],'Cheerful'),
     person('bram','Bram',32,27,1,3,'A terse innkeeper. Collects the glasses before closing time.','Wipe down the bar and check on guests.',['hot','strong'],'Busy'),
     person('john','John',37,34,1,4,'A traveling bard. Keeps his lyrics to himself.','Finish the song for tonight.',['quiet','tall'],'Distracted'),
@@ -143,12 +156,26 @@ export function newWorld(world="inn"){
   ];
   const people=Object.fromEntries(cast.map(a=>[a.id,a]));
   people.p.gear.coat='cloak';people.alice.gear.neck='charm';people.alice.age=26;
+  Object.assign(people.alice,{
+    personality:'Attentive and practical. Offers help through small favors before asking personal questions.',
+    mannerisms:'Rolls a loose stem or a scrap of twine between her fingers when thinking.',
+    example:'“Give it another day. Half the flowers in that window looked dead on Monday.”'
+  });
+  Object.assign(people.katie,{
+    personality:'Quick to tease a friend, slow to admit a loss. Quietly looks out for anyone left out of the group.',
+    mannerisms:'Counts on her knuckles and leans across the table when a story catches her interest.',
+    example:'“One last round. And this time you can count the dice yourself.”'
+  });
+  people.bram.mannerisms='Checks the door between tasks. Rarely uses two words when one will do.';
+  people.emma.personality='Used to long silences on the trail. Notices weather, wet footprints and changes in the light.';
+  people.john.personality='Tries out phrases under his breath. Deflects praise with a dry joke.';
   people.alice.perks[1]={id:'jealous',mode:'Hidden',tier:2};
   people.katie.perks[0].mode='Resisted';people.bram.perks[0].tier=2;
   people.alice.relations.katie=[86,74,65,0,0,5,90];people.katie.relations.alice=[80,90,53,0,0,0,85];
   people.emma.effects.push({id:'tired',left:5});people.emma.seated=true;
-  const s={version:2,controlled:'p',tags:[],pending:{},world,notes:'',node:1,turn:1,rounds:[0,0,0],people,order:cast.map(a=>a.id),edits:[{},{},{}],
+  const s={version:2,sequence:0,time:{minutes:1170,step:5},worldContext:'',controlled:'p',tags:[],pending:{},world,notes:'',node:1,turn:1,rounds:[0,0,0],people,order:cast.map(a=>a.id),edits:[{},{},{}],
     catalog:catalog(), log:[], options:{hearing:'classic',overlay:false,neighbors:false,grid:false,labels:true,interval:3,budget:1}};
+  for(const a of cast)a.facing=direction(a,a.id==='p'?people.alice:people.p);
   if(world==='blank'){
     s.node=0;s.rounds=[0];s.edits=[{}];s.order=['p'];
     s.people={p:person('p','You',32,32,0,0,'A traveler in a new place.','Explore the landscape.')};
@@ -157,9 +184,10 @@ export function newWorld(world="inn"){
   if(world==='home'){
     s.node=0;s.rounds=[0];s.edits=[{}];s.order=['p','alice','katie'];
     s.people=Object.fromEntries(s.order.map(id=>[id,people[id]]));
-    Object.assign(people.p,{node:0,x:22,y:39,raw:'You live at Willow House.',goal:'Settle in for the evening.'});
+    Object.assign(people.p,{node:0,x:22,y:39,raw:'A resident of Willow House.',goal:'Settle in for the evening.'});
     Object.assign(people.alice,{node:0,x:26,y:37,raw:'Alice is a florist and a longtime friend of Katie. She tends the balcony garden.',goal:'Bring the plants indoors before the storm.'});
     Object.assign(people.katie,{node:0,x:20,y:39,raw:'Katie shares the house with Alice. She enjoys cooking and card games.',goal:'Decide what to cook for dinner.'});
+    for(const a of Object.values(s.people))a.facing=direction(a,a.id==='p'?people.alice:people.p);
     record(s,null,'Rain taps against the living room windows. A half-finished puzzle covers the coffee table.');
     record(s,people.alice,'I left the basil on the balcony. Is it still raining?','say','katie');
     record(s,people.katie,'Give it five minutes. I can hear the gutters from here.','say','alice');
@@ -185,7 +213,9 @@ export const playerOf=s=>s.people[s.controlled||'p'];
 // Roll exactly once per listener and line. The log, request queue and memory
 // all consume that same result, even if the speaker later walks away.
 export function record(s,a,text,kind='scene',to='',random=Math.random){
-  const entry={turn:s.turn,from:a?.id||'',name:a?.name,text,kind,to};
+  const now=clock(s);
+  s.sequence=(s.sequence||0)+1;
+  const entry={id:s.sequence,turn:s.turn,pov:mainId(s),day:now.day,time:now.time,from:a?.id||'',name:a?identity(s,a):'',text,kind,to};
   const observed=new Set();
   const speech=kind==='say';
   if(a){
@@ -195,11 +225,13 @@ export function record(s,a,text,kind='scene',to='',random=Math.random){
         if(speech){
           const p=chance(s,witness,a);
           if(p<=0||p<1&&random()>=p)continue;
-        }else if(!perceives(s,witness,a,12)||witness.effects.some(e=>e.id==='sleep'))continue;
+        }else if(!perceives(s,witness,a,12)||!canReadGesture(witness,a,text)||witness.effects.some(e=>e.id==='sleep'))continue;
       }
       observed.add(witness.id);
-      if(a===playerOf(s)&&speech&&to===witness.id)remember(witness,a.name+' said “'+text+'”',s.turn);
-      witness.memory.push({...entry});if(witness.memory.length>32)witness.memory.shift();
+      if(a===playerOf(s)&&speech&&to===witness.id)remember(witness,entry.name+' said “'+text+'”',s.turn,{event:entry.id});
+      const memory={...entry};
+      if(!speech&&witness!==a&&sideOf(a,witness)==='back')memory.backView=true;
+      witness.memory.push(memory);if(witness.memory.length>32)witness.memory.shift();
     }
   }
   if(!a||observed.has(playerOf(s).id)){

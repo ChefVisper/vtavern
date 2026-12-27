@@ -1,8 +1,9 @@
+import {bearings,identity,clock} from './scene.js';
 import {hearingMap} from './hearing.js';
 import {zones} from './rooms.js';
 import {drawTerrain,character,colors,mini} from './art.js';
 import {local,SIZE,nodes,playerOf} from './world.js';
-export function viewport(board,get,tap){
+export function viewport(board,get,tap,placing=()=>false){
   const ctx=board.getContext('2d',{alpha:false}), small=document.querySelector('#mini canvas');
   const miniCtx=small.getContext('2d');
   let hits=[];
@@ -45,7 +46,9 @@ export function viewport(board,get,tap){
         drawTerrain(ctx,s,ix-shift*SIZE,y,n,left+ix*z,top+y*z,z,lights);
       }
     }
-    ctx.fillStyle='#130e1a38';ctx.fillRect(0,0,w,h);
+    const light=clock(s).period;
+    ctx.fillStyle=({Dawn:'#e7946b22',Morning:'#e6cf9310',Afternoon:'#4a393610',Evening:'#130e1a38',Night:'#0c153c68'})[light];
+    ctx.fillRect(0,0,w,h);
     if(z>=10){
       for(const [x,y,r] of lights){
         const g=ctx.createRadialGradient(x,y,0,x,y,r*z);
@@ -105,14 +108,24 @@ export function viewport(board,get,tap){
       }
       const sw=Math.round(z*1.2),sh=Math.round(sw*(a.seated?1:1.25));
       hits.push({left:x,top:y+z-sh,right:x+z,bottom:y+z,a});
-      ctx.drawImage(character(a.look),Math.round(x+(z-sw)/2),y+z-sh,sw,sh);
+      if(a.lying){
+        ctx.save();ctx.translate(x+z/2,y+z*.54);ctx.rotate(Math.PI/2);
+        ctx.drawImage(character(a.look),-z*.43,-z*.55,z*.86,z*1.1);ctx.restore();
+      }else ctx.drawImage(character(a.look),Math.round(x+(z-sw)/2),y+z-sh,sw,sh);
+      if(z>=15||player){
+        const [dx,dy]=bearings[a.facing||'S'],r=Math.max(3,Math.min(6,z*.14));
+        ctx.save();ctx.translate(x+z*(.5+dx*.47),y+z*(.5+dy*.47));ctx.rotate(Math.atan2(dy,dx));
+        ctx.beginPath();ctx.moveTo(r,0);ctx.lineTo(-r*.6,r*.75);ctx.lineTo(-r*.6,-r*.75);ctx.closePath();
+        ctx.fillStyle=player?'#ffdc93':'#fbf9f5';ctx.strokeStyle='#18161c';ctx.lineWidth=1.4;
+        ctx.fill();ctx.stroke();ctx.restore();
+      }
       if(s.options.labels&&z>=17||player)labels.push({x:x+z/2,y:y+z-sh-4,a,player});
     }
     const placed=[];
     for(const {x,y,a,player} of labels){
       const font=z>32?13:11;
       ctx.font='600 '+font+'px system-ui, sans-serif';
-      const name=a.name.length>12?a.name.slice(0,11)+'…':a.name;
+      const title=identity(s,a),name=title.length>12?title.slice(0,11)+'…':title;
       const bw=Math.ceil(ctx.measureText(name).width)+13,bh=font+7;
       const bx=Math.round(x-bw/2);
       let by=Math.round(y-bh-(player?8:0));
@@ -147,7 +160,7 @@ export function viewport(board,get,tap){
     if(!drag||drag.id!==e.pointerId)return;
     if(!drag.moved){
       const rect=board.getBoundingClientRect(), x=e.clientX-rect.left,y=e.clientY-rect.top;
-      const hit=!building&&hits.findLast(b=>x>=b.left&&x<=b.right&&y>=b.top&&y<=b.bottom);
+      const hit=!building&&!placing()&&hits.findLast(b=>x>=b.left&&x<=b.right&&y>=b.top&&y<=b.bottom);
       tap(hit?{x:hit.a.x,y:hit.a.y}:cell(e));
     }
     drag=null;hover=null;lazy();

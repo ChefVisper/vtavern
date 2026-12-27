@@ -1,7 +1,12 @@
 // One visibility policy for the Outfit screen and every NPC observation.
-// Base layers are private even when a character has no outer layer.
+// Each layer covers only the slots underneath it.
 export function visibleSlot(a,slot){
-  return !['underwear','vest','lining'].includes(slot)&&!(slot==='body'&&a.gear.coat);
+  const g=a.gear;
+  if(slot==='body')return !g.coat;
+  if(slot==='vest')return !g.body&&!g.coat;
+  if(slot==='lining')return !g.legs;
+  if(slot==='underwear')return !g.legs&&!g.lining;
+  return true;
 }
 export function outfit(s,a,self=false){
   const details={};
