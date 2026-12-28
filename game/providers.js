@@ -19,7 +19,7 @@ export function base(url){
   const u=new URL(url);
   if(u.username||u.password||u.search||u.hash||!(u.protocol==='https:'||
    u.protocol==='http:'&&['127.0.0.1','localhost','[::1]'].includes(u.hostname)))throw Error('Use HTTPS or a local server.');
-  return u.href.replace(/\/+$/,'');
+  return u.href.replace(/\/+$/,'').replace(/\/(?:(?:chat\/)?completions|models)$/i,'');
 }
 export function endpoint(url){return base(url)+'/chat/completions'}
 function options(c,signal,body){
@@ -34,7 +34,17 @@ async function json(url,init){
   const response=await fetch(url,init);
   if(!response.ok){
     const hint={400:'Check the model and parameters.',401:'Check your API key.',402:'Check provider credit.',403:'Check model access.',404:'Check the endpoint and model ID.',429:'Rate or quota limit reached.',502:'Provider gateway failed.',503:'Service unavailable.'};
-    throw Error('Provider HTTP '+response.status+' · '+(hint[response.status]||'Request rejected.'));
+    // Only inspect known parameter names. Never echo server data or credentials.
+    let rejected='';
+    if(response.status===400||response.status===422){
+      const error=await response.json().catch(()=>null);
+      const detail=JSON.stringify(error?.error||error?.detail||error?.message||'').slice(0,5000);
+      if(/unsupported|not support|not permitted|not allowed|unrecognized|unknown (?:field|parameter|argument)|extra_forbidden|only (?:the )?default|not available|invalid (?:parameter|value)/i.test(detail)){
+        rejected=detail.match(/\b(max_completion_tokens|max_tokens|temperature|top_p|top_k|min_p|repetition_penalty|frequency_penalty|presence_penalty|random_seed|seed|stop|reasoning_effort|reasoning|thinking)\b/i)?.[0]?.toLowerCase()||'';
+      }
+    }
+    const hintText=rejected?'Check '+rejected+'.':hint[response.status]||'Request rejected.';
+    throw Object.assign(Error('Provider HTTP '+response.status+' · '+hintText),{rejected});
   }
   const data=await response.json();
   if(data?.error){
@@ -44,13 +54,37 @@ async function json(url,init){
   }
   return data;
 }
+const catalogs=new Map();
+export function modelMetadata(c,saved={}){
+  const name=(c.model||'').trim(),url=(c.url||'').trim();
+  const row=catalogs.get(c.provider+'\n'+url)?.get(name);
+  if(row)return row;
+  if(c.provider===saved.provider&&url===saved.url&&name===saved.model)return saved.capabilities;
+}
+const limit=n=>Number.isSafeInteger(n)&&n>0?n:undefined;
 export async function listModels(c,signal=AbortSignal.timeout(16000)){
   const k=c.provider;
   const path=k==='horde'?'/api/v2/status/models?type=text':k==='kobold'?'/api/v1/model':'/models';
   const data=await json(base(c.url)+path,options(c,signal));
   const rows=k==='kobold'?[data.result]:data.data||data.models||data;
   if(!Array.isArray(rows))throw Error('Invalid model list.');
-  const ids=rows.map(x=>typeof x==='string'?x:x?.id||x?.name).filter(x=>typeof x==='string'&&x.trim());
+  const models=new Map();
+  for(const row of rows){
+    const model=typeof row==='string'?row:row?.id||row?.name;
+    if(typeof model!=='string'||!model.trim()||row.capabilities?.completion_chat===false)continue;
+    if(k==='openai'&&/^(?:text-embedding|whisper|tts-|dall-e|gpt-image|sora|omni-moderation|babbage-|davinci-)|-(?:realtime|transcribe|tts|image|deep-research|codex)(?:-|$)/i.test(model))continue;
+    if(k==='gemini'&&Array.isArray(row.supportedGenerationMethods)&&!row.supportedGenerationMethods.includes('generateContent'))continue;
+    const modalities=row.architecture?.output_modalities;
+    if(Array.isArray(modalities)&&!modalities.includes('text'))continue;
+    const params=row.supported_parameters;
+    models.set(model.trim(),{
+      params:Array.isArray(params)?params.filter(x=>typeof x==='string'):undefined,
+      context:limit(row.context_length)||limit(row.context_window)||limit(row.max_context_length),
+      output:limit(row.top_provider?.max_completion_tokens)||limit(row.max_completion_tokens)||limit(row.outputTokenLimit)
+    });
+  }
+  catalogs.set(k+'\n'+c.url.trim(),models);
+  const ids=[...models.keys()];
   if(!ids.length)throw Error('No models found.');
   return [...new Set(ids)].sort((a,b)=>a.localeCompare(b));
 }
@@ -81,8 +115,34 @@ export function errorMessage(err){
   const msg=err?.message||'Request failed.';
   return msg.startsWith('Provider ')?msg:'AI_ERROR · '+msg.slice(0,200);
 }
+// One correction only, on an explicit rejection of a field we actually sent.
+// Timeouts, authentication, quotas, invalid outputs and server errors never retry.
+function correction(body,key){
+  if(!key||!Object.hasOwn(body,key))return;
+  const next={...body};
+  delete next[key];
+  if(key==='max_tokens'||key==='max_completion_tokens'){
+    next[key==='max_tokens'?'max_completion_tokens':'max_tokens']=body[key];
+  }
+  if(key==='thinking'||key==='reasoning_effort'){
+    delete next.thinking;delete next.reasoning_effort;
+  }
+  return next;
+}
+function decode(answer,roleplay){
+  if(typeof answer!=='string'||!answer.trim())throw Error('Empty model response. Check Max output and Thinking effort.');
+  const text=answer.replace(/<think>[\s\S]*?<\/think>/gi,'').trim().replace(/^\x60{3}(json)?\s*|\s*\x60{3}$/gi,'').trim();
+  if(!text||/<\/?think>/i.test(text))throw Error('Incomplete reply. Increase Max output or reduce Thinking effort.');
+  if(roleplay&&!/[{}]/.test(text)&&!text.startsWith('[')&&!text.startsWith('\x60')){
+    if(/^(?:no (?:sight|action)|target out of sight|wait|none)[.!]?$/i.test(text))return {action:'wait'};
+    return {action:'wait',reply:text};
+  }
+  const out=JSON.parse(text);
+  if(!out||typeof out!=='object'||Array.isArray(out))throw Error('Expected a JSON object');
+  return out;
+}
 export async function request(c,system,data,abort=new AbortController().signal,roleplay=false){
-  const k=c.provider,signal=AbortSignal.any([abort,AbortSignal.timeout(k==='horde'?90000:45000)]);
+  const k=c.provider,signal=AbortSignal.any([abort,AbortSignal.timeout(k==='horde'||['high','max'].includes(c.effort)?90000:45000)]);
   const payload=prepare(c,system,data,roleplay);
   const {body}=payload;
   if(roleplay)c.inspect?.(payload);
@@ -93,11 +153,20 @@ export async function request(c,system,data,abort=new AbortController().signal,r
     answer=response.results?.[0]?.text;
   }else{
     const text=k==='completion';
-    const response=await json(text?base(c.url)+'/completions':endpoint(c.url),options(c,signal,body));
-    answer=text?response.choices?.[0]?.text:response.choices?.[0]?.message?.content;
+    const url=text?base(c.url)+'/completions':endpoint(c.url);
+    let response;
+    try{response=await json(url,options(c,signal,body))}
+    catch(err){
+      const revised=correction(body,err.rejected);
+      if(!revised)throw err;
+      if(roleplay)c.inspect?.({...payload,body:revised,corrected:err.rejected});
+      response=await json(url,options(c,signal,revised));
+    }
+    const choice=response.choices?.[0];
+    if(choice?.finish_reason==='length')throw Error('Output truncated. Raise Max output or reduce Thinking effort.');
+    if(choice?.message?.refusal||choice?.finish_reason==='content_filter')throw Error('The provider declined this request.');
+    answer=text?choice?.text:choice?.message?.content;
+    if(Array.isArray(answer))answer=answer.filter(p=>p?.type==='text'||p?.type==='output_text').map(p=>p.text).join('');
   }
-  if(typeof answer!=='string'||!answer.trim())throw Error('Empty model response');
-  const out=JSON.parse(answer.replace(/<think>[\s\S]*?<\/think>/gi,'').trim().replace(/^\x60{3}(json)?\s*|\s*\x60{3}$/gi,''));
-  if(!out||typeof out!=='object'||Array.isArray(out))throw Error('Expected a JSON object');
-  return out;
+  return decode(answer,roleplay);
 }

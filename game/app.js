@@ -10,12 +10,14 @@ import {durations,rangeLabels,namedAction,saveAction} from './actions.js';
 import {activityState,endActivity,reconcile} from './interactions.js';
 import {generateDefinition,generateCharacter} from './definitions.js';
 import {rules,compactRules} from './prompt.js';
-import {parameters,replyStyles,optionsFrom,prepare,supported,sceneTemplate} from './generation.js';
+import {parameters,replyStyles,optionsFrom,prepare,sceneTemplate} from './generation.js';
 import {zones,enclosure,putTag,removeTag,zoneAt} from './rooms.js';
 import {objectActions} from './objects.js';
 import {Timeline} from './history.js';
 import {categories} from './house.js';
-import {providers,listModels,configured,errorMessage} from './providers.js';
+import {visionSettings} from './vision.js';
+import {profile as modelProfile,efforts} from './model-settings.js';
+import {providers,modelMetadata,listModels,configured,errorMessage} from './providers.js';
 import {playerOf,newWorld,nodes,locationName,distance,local,objects,occupant,tile,SIZE,paint,person,tiers,modes,slots,dimensions,relation} from './world.js';
 import {advance,act,teleport,control,removeActor,remaining,range,travel,addEffect,walkable,pathTo,fold} from './engine.js';
 import {viewport} from './view.js';
@@ -218,8 +220,8 @@ async function turn(input={},retry=false){
   try{
     await advance(next,{},async(s,a,asked,check)=>{
       $('#mode').textContent=identity(s,a)+' is thinking…';
-      const response=await choose({...config,inspect:({body,tokens,output,limit,trimmed})=>{
-        lastRequests.set(scope,{body,tokens,output,limit,trimmed,name:a.name,turn:s.turn});
+      const response=await choose({...config,inspect:({body,tokens,output,limit,trimmed,corrected})=>{
+        lastRequests.set(scope,{body,tokens,output,limit,trimmed,corrected,name:a.name,turn:s.turn});
       }},s,a,asked,check,signal);
       generated=true;return response;
     });
@@ -373,7 +375,7 @@ function compass(id){
   const directions=['NW','N','NE','W','','E','SW','S','SE'];
   dialog('Face direction','Crosshair',row(face(a)+'<div><strong>'+esc(identity(state,a))+'</strong><br><small>Facing '+bearings[a.facing][2]+' · 0 AP</small></div>')+
     '<div class="compass">'+directions.map(k=>k?btn('faceDir:'+id+':'+k,facingIcon(k,21)+k,k===a.facing?'active':'',bearings[k][2]):face(a)).join('')+'</div>'+
-    sub('North is up. Walking turns you toward your last step. A voice can carry from behind you, but a facial expression needs a clear view.')+row(btn('person:'+id,'Back to character')));
+    sub('North is up. Each step turns you toward its direction. Settings → Vision adjusts the forward cone and all-around awareness. Hearing is independent.')+row(btn('person:'+id,'Back to character')));
 }
 function logEditor(ids){
   const group=ids.split(',').map(id=>state.log.find(e=>e.id===+id)).filter(Boolean);
@@ -485,15 +487,59 @@ function reorder(ids){
   const ordered=[...ids];
   state.order=state.order.map(id=>state.people[id].node===state.node?ordered.shift():id);commit();
 }
+function visionControls(o){
+  const v=visionSettings(state);
+  return '<div id="vision" hidden>'+row(select('Vision mode','vision',[
+    ['all','Everything'],['classic','Classic'],['advanced','Advanced']],v.mode))+
+    sub('Everything reveals the entire active region. Classic uses the forward half of a 10-step area with solid obstacles. Advanced combines a close square on all sides with a forward cone. Only walls block Advanced vision.')+
+    '<div id="optics">'+[
+      ['visionRadius','Close radius',v.radius,0,8,2],
+      ['visionRange','Cone length',v.range,1,32,12],
+      ['visionAngle','Cone angle',v.angle,15,180,100]
+    ].map(([name,label,value,min,max,base])=>'<label>'+label+'<output></output><input type="range" name="'+name+'" min="'+min+'" max="'+max+'" value="'+value+'" data-base="'+base+'"></label>').join('')+
+    row(btn('resetVision',icon('RotateCcw',15)+' Restore 2 tiles · 12 tiles · 100°'))+
+    sub('Walking turns the cone. The square stays centered on the viewer. You can spot someone close behind you. Their face can still be turned away.')+'</div><hr>'+
+    row(check('Show vision area on map','visionOverlay',o.visionOverlay))+
+    row(select('Viewer','viewer',[['','All local NPCs'],...local(state).map(a=>[a.id,identity(state,a)])],o.viewer))+
+    '<div class="visionKey"><span>Unseen</span><span>Visible</span><span>Close</span></div>'+
+    sub('Outlines mark the selected viewers. The combined view shows any tile seen by at least one local NPC. Only one map overlay can be shown at once. Hearing stays independent.')+'</div>';
+}
+function visionOptions(d){
+  return {vision:d.vision,visionRadius:+d.visionRadius,visionRange:+d.visionRange,visionAngle:+d.visionAngle,
+    visionOverlay:!!d.visionOverlay,viewer:d.viewer};
+}
+function wireVision(f){
+  const sliders=$('#optics').querySelectorAll('input');
+  for(const el of sliders){
+    el.oninput=()=>{
+      const side=2*Number(el.value)+1;
+      el.previousElementSibling.textContent=el.name==='visionRadius'?el.value+' · '+side+'×'+side+' ('+side*side+')':
+        el.value+(el.name==='visionAngle'?'°':' tiles');
+    };
+    el.oninput();
+  }
+  f.vision.onchange=()=>{$('#optics').hidden=f.vision.value!=='advanced'};
+  f.vision.onchange();
+  $('[data-do=resetVision]').onclick=()=>{
+    for(const el of sliders){el.value=el.dataset.base;el.dispatchEvent(new Event('input',{bubbles:true}))}
+  };
+  f.overlay.onchange=()=>{if(f.overlay.checked)f.visionOverlay.checked=false};
+  f.visionOverlay.onchange=()=>{if(f.visionOverlay.checked)f.overlay.checked=false};
+}
+function generationFields(f,d){
+  const manual={...d};
+  for(const [id] of parameters)if(f[id].dataset.auto==='1')delete manual[id];
+  return optionsFrom(manual);
+}
 function generationTabs(){
   const g=config.generation||{};
   const people=local(state).filter(a=>a!==player()).map(a=>[a.id,a.name]);
   return '<div id="parameters" hidden><h3>Generation</h3>'+
-    sub('Shared across worlds. Leave a sampler empty for the provider default. Max context includes the output allowance. Token counts are estimates.')+
+    sub('Shared across worlds. Numbers follow the selected model until edited. Clear a field to restore its suggested value. Neutral extras are omitted. Max context includes output.')+
+    '<p id="paramInfo" role="status"></p>'+
     '<div class="paramGrid">'+parameters.map(([id,label,min,max,integer,type])=>
       '<label data-scope="'+(type||'')+'">'+label+'<input type="number" step="'+(integer||'any')+'" min="'+min+'" '+
-      (max!=null?'max="'+max+'" ':'')+'name="'+id+'" value="'+esc(g[id])+'" placeholder="'+
-      (id==='context'?'8192':id==='maxTokens'?'Auto':'Default')+'"></label>').join('')+'</div>'+
+      (max!=null?'max="'+max+'" ':'')+'name="'+id+'" value="'+esc(g[id])+'"></label>').join('')+'</div>'+
     row(area('Stop sequences · one per line','stops',g.stops,2))+
     sub('Short outputs or stop sequences may cut off the JSON reply. Reasoning uses the same output allowance.')+
     row(btn('resetGeneration','Reset parameters'))+'</div>'+
@@ -518,13 +564,13 @@ function wireGeneration(f){
   const estimate=$('#estimate'),raw=$('#payload');
   const clear=()=>{estimate.textContent='';raw.hidden=true;raw.value=''};
   const show=(label,payload)=>{
-    const {body,tokens,output,limit,trimmed}=payload;
-    estimate.textContent=label+' · ~'+tokens+' input + '+output+' output / '+limit+(trimmed?' · Context trimmed':'');
+    const {body,tokens,output,limit,trimmed,corrected}=payload;
+    estimate.textContent=label+' · ~'+tokens+' input + '+output+' output / '+limit+(trimmed?' · Context trimmed':'')+(corrected?' · Retried after rejection of '+corrected:'');
     raw.hidden=false;raw.value=JSON.stringify(body,null,2);raw.scrollTop=0;
   };
   $('[data-do=resetGeneration]').onclick=()=>{
-    for(const [id] of parameters)f[id].value='';
-    f.stops.value='';clear();
+    for(const [id] of parameters)f[id].dataset.auto='1';
+    f.stops.value='';update();
   };
   $('[data-do=compactPrompt]').onclick=()=>{f.systemPrompt.value=compactRules;clear()};
   $('[data-do=resetPrompts]').onclick=()=>{f.systemPrompt.value=rules;f.rawPrompt.value=sceneTemplate;f.replyStyle.value='detailed';clear()};
@@ -533,19 +579,48 @@ function wireGeneration(f){
     clear();
     try{
       const fields=Object.fromEntries(new FormData($('#panel form')));
-      const c={provider:fields.provider,model:fields.model,effort:fields.effort,generation:optionsFrom(fields)};
+      const c={provider:fields.provider,model:fields.model.trim(),effort:fields.effort,capabilities:modelMetadata(fields,config),generation:generationFields(f,fields)};
       const a=state.people[fields.previewActor],interval=Number(fields.interval);
-      const scene=perception(state,a,!!state.pending[a.id],interval>0&&(state.rounds[state.node]+1)%interval===0);
+      const preview={...state,options:{...state.options,...visionOptions(fields)}};
+      const scene=perception(preview,a,!!state.pending[a.id],interval>0&&(state.rounds[state.node]+1)%interval===0);
       show(a.name+' · Preview',prepare(c,rules,scene,true));
     }catch(err){estimate.textContent=err.message}
   };
   $('#panel form').addEventListener('input',e=>{if(e.target!==raw)clear()});
-  function update(){
-    for(const el of panel.querySelectorAll('[data-scope]')){
-      el.hidden=!supported(f.provider.value,el.dataset.scope);
-    }
+  for(const [id] of parameters){
+    const el=f[id];
+    el.dataset.auto=el.value===''?'1':'0';
+    el.oninput=()=>{el.dataset.auto=el.value===''?'1':'0';if(id==='context'||id==='maxTokens')update()};
+    el.onblur=()=>{if(!el.value){el.value=el.placeholder;update()}};
   }
-  f.provider.addEventListener('change',update);update();
+  function update(){
+    clear();
+    const c={provider:f.provider.value,url:f.url.value,model:f.model.value,effort:f.effort.value};
+    const {values,levels,effort,keys,known,contextCap,outputCap}=modelProfile({...c,capabilities:modelMetadata(c,config)});
+    const manualLimit=f.context.dataset.auto==='0'?+f.context.value:values.context;
+    const limit=Math.min(manualLimit,contextCap);
+    if(limit>=256)values.maxTokens=Math.min(values.maxTokens,Math.floor(limit/2));
+    for(const [id] of parameters){
+      const el=f[id];
+      el.disabled=!['context','maxTokens'].includes(id)&&!Object.hasOwn(keys,id);
+      el.parentElement.hidden=el.disabled;
+      el.placeholder=String(values[id]);
+      if(el.dataset.auto==='1'&&el!==document.activeElement)el.value=values[id];
+    }
+    f.stops.disabled=!keys.stops;f.stops.closest('.row').hidden=f.stops.disabled;
+    const hint=known?'Model parameter list applied. ':'Provider profile applied. ';
+    const caps=[contextCap<Infinity?'Context cap '+contextCap:'',outputCap<Infinity?'Output cap '+outputCap:''].filter(Boolean).join(' · ');
+    const clipped=+f.context.value>contextCap||+f.maxTokens.value>outputCap;
+    $('#paramInfo').textContent=hint+caps+(clipped?' · Higher values will be capped.':'');
+    f.effort.disabled=!levels.length;
+    const effective=effort?effort==='minimal'?'Min':effort==='xhigh'?'Extra high':effort[0].toUpperCase()+effort.slice(1):'Auto';
+    $('#thinkingInfo').textContent=!levels.length?'No adjustable thinking level reported for this model. No effort will be sent.':
+      'Effective level · '+effective+(effort&&effort!==c.effort?' (closest supported setting)':'')+
+      (effort?'.':'. The provider chooses the level.')+' Higher levels can take longer and use more tokens.';
+  }
+  f.model.oninput=f.effort.onchange=update;
+  update();
+  return update;
 }
 function settingsDialog(){
   const o=state.options;
@@ -558,8 +633,8 @@ function settingsDialog(){
     row(field('Model ID','model',config.model,'text',180)+btn('models',icon('RefreshCw',15)+' Fetch models'))+
     '<div id="modelList" hidden></div><div id="modelStatus" aria-live="polite"></div>'+
     row(select('Requests per turn','budget',[1,2,3,4,5].map(i=>[i,i]),o.budget))+
-    '<div id="effort">'+select('Thinking effort','effort',[['default','Provider default'],['low','Low'],['medium','Medium'],['high','High']],config.effort)+
-    sub('Extra thinking can take longer and cost more. Only the final response enters play.')+'</div>'+
+    '<div id="effort">'+select('Thinking effort','effort',efforts,config.effort)+
+    '<p id="thinkingInfo" aria-live="polite"></p></div>'+
     sub('AI sends notes, character context, observations and relevant memories to the selected provider. Requests can cost money. Use a trusted URL.')+
     '<hr>'+row(check('Show neighboring regions','neighbors',o.neighbors)+check('Tile grid','grid',o.grid)+check('Character names','labels',o.labels)+check('Room names on map','roomNames',o.roomNames))+
     row(field('Status check interval in turns (0 disables)','interval',o.interval,'number'))+
@@ -570,38 +645,34 @@ function settingsDialog(){
     hearingControls(o)+'<hr>'+row(check('Show hearing area on map','overlay',o.overlay))+
     row(select('Listener','listener',[['','All local NPCs'],...local(state).map(a=>[a.id,a.name])],o.listener))+
     '<div class="scale"></div><div class="legend"><span>Silent</span><span>Unlikely</span><span>Certain</span></div>'+
-    sub('The combined map shows the best chance among local NPCs. Each listener rolls once per spoken line. Hearing does not force a reply.')+'</div>'+generationTabs(),async d=>{
+    sub('The combined map shows the best chance among local NPCs. Each listener rolls once per spoken line. Hearing does not force a reply.')+'</div>'+visionControls(o)+generationTabs(),async d=>{
       endpoint(d.url);
-      const generation=optionsFrom(d);
-      if(generation.context&&generation.maxTokens>=generation.context)throw Error('Max output must be smaller than Max context.');
+      const generation=generationFields(f,d),capabilities=modelMetadata(d,config);
+      const limits=modelProfile({...d,capabilities});
+      if(generation.maxTokens&&Math.min(generation.maxTokens,limits.outputCap)>=Math.min(generation.context??limits.values.context,limits.contextCap))throw Error('Max output must be smaller than Max context.');
       try{localStorage.setItem(generationKey,JSON.stringify(generation))}catch{toast('Generation settings kept for this page only.')}
-      config={provider:d.provider,url:d.url.trim(),model:d.model.trim(),key:d.key.trim(),effort:d.effort};
+      config={provider:d.provider,url:d.url.trim(),model:d.model.trim(),key:d.key.trim(),effort:f.effort.value,capabilities};
       const form=$('#panel form');
       form.querySelector('[type=submit]').disabled=true;
       try{await saveConnection(config);storageWarning=''}
       catch{storageWarning='Connection kept only until this page closes. Check browser storage or use localhost / HTTPS.';toast(storageWarning)}
       config.generation=generation;
-      Object.assign(o,{hearing:d.hearing,hearingScale:+d.hearingScale,wallLoss:+d.wallLoss,doorLoss:+d.doorLoss,overlay:!!d.overlay,listener:d.listener,roomNames:!!d.roomNames,grid:!!d.grid,labels:!!d.labels,neighbors:!!d.neighbors,interval:Math.max(0,Math.floor(+d.interval)),budget:+d.budget});
+      Object.assign(o,visionOptions(d),{hearing:d.hearing,hearingScale:+d.hearingScale,wallLoss:+d.wallLoss,doorLoss:+d.doorLoss,overlay:!!d.overlay,listener:d.listener,roomNames:!!d.roomNames,grid:!!d.grid,labels:!!d.labels,neighbors:!!d.neighbors,interval:Math.max(0,Math.floor(+d.interval)),budget:+d.budget});
       if(form.isConnected)panel.close();commit();
     });
-  $('.content').insertAdjacentHTML('beforebegin',tabbar([['general','General'],['hearing','Hearing'],['parameters','Parameters'],['prompts','Prompts']],'general','settingsTab:'));
+  $('.content').insertAdjacentHTML('beforebegin',tabbar([['general','General'],['hearing','Hearing'],['vision','Vision'],['parameters','Parameters'],['prompts','Prompts']],'general','settingsTab:'));
   const f=$('#panel form').elements, box=$('#modelList'),status=$('#modelStatus');
-  wireGeneration(f);
-  const showEffort=()=>{
-    $('#effort').hidden=!['openrouter','nano'].includes(f.provider.value);
-    f.context.placeholder=$('#effort').hidden?'8192':({high:'16384',medium:'12288'})[f.effort.value]||'8192';
-  };
-  f.effort.onchange=showEffort;
-  showEffort();
-  f.url.oninput=()=>{f.key.value='';f.model.value='';box.hidden=true;status.textContent=''};
-  f.provider.onchange=()=>{f.url.value=providers[f.provider.value][1];f.url.oninput();showEffort()};
+  wireVision(f);
+  const showEffort=wireGeneration(f);
+  f.url.oninput=()=>{f.key.value='';f.model.value='';box.hidden=true;status.textContent='';showEffort()};
+  f.provider.onchange=()=>{f.url.value=providers[f.provider.value][1];f.url.oninput()};
   f.key.autocomplete='off';f.key.value=config.key||'';
   panel.addEventListener('close',()=>{f.key.value=''},{once:true});
   $('[data-do=forgetDevice]').onclick=async()=>{
     try{
       await forgetConnection();
-      Object.assign(config,defaults,{key:'',model:''});storageWarning='';
-      f.provider.value=config.provider;f.provider.onchange();f.effort.value=config.effort||'default';
+      Object.assign(config,defaults,{key:'',model:'',capabilities:undefined});storageWarning='';
+      f.provider.value=config.provider;f.provider.onchange();f.effort.value=config.effort||'default';showEffort();
       $('#storageStatus').textContent='Connection removed from this browser.';render();
     }catch{$('#storageStatus').textContent='Could not forget the saved connection.'}
   };
@@ -625,17 +696,17 @@ function settingsDialog(){
       const ids=await listModels(draft);
       if(f.provider.value!==draft.provider||draft.url!==f.url.value||!box.isConnected)return;
       const selected=ids.includes(f.model.value)?f.model.value:ids[0];
-      f.model.value=selected;
+      f.model.value=selected;showEffort();
       box.innerHTML=field('Filter models','filterModels','','search',120)+select('Available models','available',ids.map(id=>[id,id]),selected);
       f.filterModels.oninput=()=>{
         const filtered=ids.filter(id=>id.toLowerCase().includes(f.filterModels.value.toLowerCase()));
         f.available.innerHTML=options(filtered.map(id=>[id,id]),f.model.value);
         f.available.disabled=!filtered.length;
-        if(filtered.length)f.model.value=f.available.value;
+        if(filtered.length){f.model.value=f.available.value;showEffort()}
         status.textContent=filtered.length+' matching models.';
       };
       box.hidden=false;
-      f.available.onchange=()=>f.model.value=f.available.value;
+      f.available.onchange=()=>{f.model.value=f.available.value;showEffort()};
       status.textContent=ids.length+' models found.';
     }catch(err){status.textContent=errorMessage(err)}
     finally{button.disabled=false}
@@ -693,7 +764,7 @@ function handle(action){
     case 'room':panel.close();return turn({action:'visit',room:zones(state)[+id].name});
     case 'continue':return turn({action:'continue'});
     case 'settingsTab':
-      for(const name of ['general','hearing','parameters','prompts']){
+      for(const name of ['general','hearing','vision','parameters','prompts']){
         $('#'+name).hidden=name!==id;
         $('[data-do="settingsTab:'+name+'"]').classList.toggle('active',name===id);
       }

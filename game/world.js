@@ -1,4 +1,5 @@
-import {canReadGesture,clock,direction,identity,sideOf,mainId} from './scene.js';
+import {invalidateVision,seesGesture,seesFace} from './vision.js';
+import {clock,direction,identity,mainId} from './scene.js';
 import {initialActions} from './actions.js';
 import {zoneAt,invalidateRooms} from './rooms.js';
 import {chance,invalidateSound} from './hearing.js';
@@ -83,7 +84,7 @@ export function tile(s,x,y,n=s.node){
 export function paint(s,x,y,type){
   const t=tile(s,x,y);
   if(!t||occupant(s,x,y)||!(type==='erase'||Object.hasOwn(objects,type)))return false;
-  invalidateRooms(s);invalidateSound(s);
+  invalidateRooms(s);invalidateSound(s);invalidateVision(s);
   s.edits[s.node][key(x,y)] = floors.includes(type)?{...t,terrain:type}:{terrain:t.terrain,obj:type==='erase'?'':type};
   return true;
 }
@@ -174,7 +175,7 @@ export function newWorld(world="inn"){
   people.alice.relations.katie=[86,74,65,0,0,5,90];people.katie.relations.alice=[80,90,53,0,0,0,85];
   people.emma.effects.push({id:'tired',left:5});people.emma.seated=true;
   const s={version:2,sequence:0,time:{minutes:1170,step:5},worldContext:'',controlled:'p',tags:[],pending:{},world,notes:'',node:1,turn:1,rounds:[0,0,0],people,order:cast.map(a=>a.id),edits:[{},{},{}],
-    catalog:catalog(), log:[], options:{hearing:'classic',overlay:false,neighbors:false,grid:false,labels:true,interval:3,budget:1}};
+    catalog:catalog(), log:[], options:{vision:'advanced',visionRadius:2,visionRange:12,visionAngle:100,visionOverlay:false,hearing:'classic',overlay:false,neighbors:false,grid:false,labels:true,interval:3,budget:1}};
   for(const a of cast)a.facing=direction(a,a.id==='p'?people.alice:people.p);
   if(world==='blank'){
     s.node=0;s.rounds=[0];s.edits=[{}];s.order=['p'];
@@ -225,12 +226,12 @@ export function record(s,a,text,kind='scene',to='',random=Math.random){
         if(byEar){
           const p=chance(s,witness,a);
           if(p<=0||p<1&&random()>=p)continue;
-        }else if(!perceives(s,witness,a,12)||!canReadGesture(witness,a,text)||witness.effects.some(e=>e.id==='sleep'))continue;
+        }else if(!seesGesture(s,witness,a,text))continue;
       }
       observed.add(witness.id);
       if(a===playerOf(s)&&speech&&to===witness.id)remember(witness,entry.name+' said “'+text+'”',s.turn,{event:entry.id});
       const memory={...entry};
-      if(!byEar&&witness!==a&&sideOf(a,witness)==='back')memory.backView=true;
+      if(!byEar&&witness!==a&&!seesFace(s,witness,a))memory.backView=true;
       witness.memory.push(memory);if(witness.memory.length>32)witness.memory.shift();
     }
   }

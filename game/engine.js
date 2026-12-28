@@ -1,5 +1,6 @@
+import {sees} from './vision.js';
 import {queuePart} from './journal.js';
-import {identity,mainId,tick,turnTo,inView} from './scene.js';
+import {identity,mainId,tick,turnTo} from './scene.js';
 import {cleanAction,rememberAction,namedAction,temporaryAction} from './actions.js';
 import {inReach,session,partner,activityCue,startActivity,endActivity,failedActivity,reconcile,progress,interruption,endsActivity} from './interactions.js';
 import {zones,invitation,matchRoom} from './rooms.js';
@@ -9,7 +10,7 @@ import {interact} from './objects.js';
 export {walkable,pathTo,route} from './navigation.js';
 import {seats} from './house.js';
 import {parseLine,remember,shiftBond,modelReply,hasNarration,physicalBeat} from './roleplay.js';
-import {SIZE,nodes,objects,playerOf,local,tile,paint,inBounds,dirs,distance,occupant,record,perceives,relation} from './world.js';
+import {SIZE,nodes,objects,playerOf,local,tile,paint,inBounds,dirs,distance,occupant,record,relation} from './world.js';
 
 export function range(a){
   const has=id=>a.effects.some(e=>e.id===id);
@@ -200,7 +201,7 @@ function narratedPlan(s,text,target,infer){
     const p=playerOf(s);
     const positions=[];
     for(let x=p.x-10;x<=p.x+10;x++)for(let y=p.y-10;y<=p.y+10;y++){
-      if(tile(s,x,y)?.obj===obj&&perceives(s,p,{x,y,node:p.node},10))positions.push({x,y});
+      if(tile(s,x,y)?.obj===obj&&sees(s,p,{x,y,node:p.node}))positions.push({x,y});
     }
     positions.sort((a,b)=>distance(p,a)-distance(p,b));
     if(positions[0])return {action:'visit',object:obj,...positions[0]};
@@ -329,7 +330,7 @@ function finishReply(s,a,batch,action){
   if(!delivered.length||delivered.some(hasNarration))return;
   const first=delivered[0],subject=mainId(s)===a.id?'You':identity(s,a);
   const player=playerOf(s);
-  if(perceives(s,player,a,12)&&inView(player,a)&&!player.effects.some(e=>e.id==='sleep')){
+  if(sees(s,player,a)){
     record(s,a,physicalBeat(a,subject,s.turn,action),'act',first.to);
     return;
   }
@@ -380,7 +381,7 @@ export async function advance(s,input={},model){
       continue;
     }
     let d=await model(s,a,!!line,check);
-    if(!d?.action)throw Error('Missing model action');
+    if(!d?.action)d={...d,action:'wait'};
     if(d.facing)turnTo(a,d.facing);
     if(d.action==='face')d={...d,action:'wait'};
     // Resolve a new instruction before touching the old route, including
@@ -400,7 +401,7 @@ export async function advance(s,input={},model){
     if(!active&&!justEnded&&!completed&&!interrupt&&!requested&&line&&
       d.action==='wait'&&agrees){
       const definition=activityCue(line.actions||'',s)||activityCue(line.speech||'',s);
-      if(definition&&perceives(s,a,speaker,10))d={...d,action:'interact',target:speaker.id,label:definition.name,definition};
+      if(definition&&sees(s,a,speaker))d={...d,action:'interact',target:speaker.id,label:definition.name,definition};
     }
     // All narrative fragments happen at the current tile. Only the validated
     // intent below may change position, create an activity or touch an object.

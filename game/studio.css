@@ -21,10 +21,10 @@
 .timepiece b{display:block;font:700 34px Lora,serif;letter-spacing:.6px}
 .timepiece small{color:#d0c7b6}
 #panel input[type=time]{min-height:40px}
-#panel #acoustics{padding:15px 14px 3px;border:1px solid var(--line);border-radius:12px;background:#1a1b1f}
-#panel #acoustics label{display:grid;grid-template-columns:1fr auto;gap:6px;margin-bottom:10px}
-#acoustics output{color:var(--gold);font-variant-numeric:tabular-nums}
-#panel #acoustics input{grid-column:1/-1;accent-color:var(--gold);width:100%;height:23px;padding:0}
+#panel :is(#acoustics,#optics){padding:15px 14px 3px;border:1px solid var(--line);border-radius:12px;background:#1a1b1f}
+#panel :is(#acoustics,#optics) label{display:grid;grid-template-columns:1fr auto;gap:6px;margin-bottom:10px}
+:is(#acoustics,#optics) output{color:var(--gold);font-variant-numeric:tabular-nums}
+#panel :is(#acoustics,#optics) input{grid-column:1/-1;accent-color:var(--gold);width:100%;height:23px;padding:0}
 #panel .alertBox,#storageStatus:not(:empty){color:#ffc89d;background:#382b28;overflow-wrap:anywhere;padding:12px;border-radius:8px}
 #panel [hidden],#placement[hidden]{display:none!important}
 @media(max-width:610px){
@@ -40,3 +40,14 @@
 #panel form>section[data-page]{padding:1px;border:0;background:transparent;overflow:visible}
 #panel .sceneTools button{min-height:42px}
 #panel #raw .row:has(input[name=age]) label{min-width:0}
+
+#optics output{white-space:nowrap}
+.visionKey{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin:16px 0;text-align:center;font-size:12px}
+.visionKey span{border-radius:6px;padding:7px 1px;background:#15214b;color:#d0d9fd}
+.visionKey span:nth-child(2){background:#174063;color:#a4dcff}
+.visionKey span:last-child{background:#15513e;color:#a3fbd6}
+#paramInfo,#thinkingInfo{font-size:12px;color:#c5c9d2}
+#parameters input[data-auto="1"]{color:#bfe5d4}
+@media(max-width:420px){
+ #panel .tabs button[data-do^="settingsTab:"]{padding:9px 3px;font-size:11px}
+}

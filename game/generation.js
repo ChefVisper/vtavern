@@ -1,3 +1,4 @@
+import {native,profile,samplingOptions} from './model-settings.js';
 import {rules,actionRequirement} from './prompt.js';
 
 export const sceneTemplate='{{scene}}';
@@ -20,13 +21,6 @@ export const parameters=[
   ['presence_penalty','Presence penalty',-2,2,null,'chat'],
   ['seed','Seed (−1 for random)',-1,2147483647,1]
 ];
-export const native=k=>k==='kobold'||k==='horde';
-export function supported(provider,type){
-  if(type==='native')return native(provider);
-  if(type==='sampler')return native(provider)||['openrouter','completion','custom','nano','together'].includes(provider);
-  if(type==='chat')return !native(provider);
-  return true;
-}
 export function optionsFrom(fields){
   const result={};
   if(Object.hasOwn(replyStyles,fields.replyStyle))result.replyStyle=fields.replyStyle;
@@ -125,29 +119,24 @@ function fit(system,template,data,budget){
 export function prepare(c,system,data,roleplay=false){
   const k=c.provider,opts=optionsFrom(c.generation||{});
   if(roleplay)system=(opts.systemPrompt||rules)+'\n\n'+actionRequirement;
-  const thinking=['openrouter','nano'].includes(k)&&['low','medium','high'].includes(c.effort);
-  const limit=opts.context??(thinking?({low:8192,medium:12288,high:16384})[c.effort]:8192);
-  const output=opts.maxTokens??(thinking?{low:1800,medium:3200,high:5200}[c.effort]:k==='horde'?440:k==='kobold'?560:620);
+  const settings=profile(c);
+  const limit=Math.min(opts.context??settings.values.context,settings.contextCap);
+  const output=Math.min(opts.maxTokens??Math.min(settings.values.maxTokens,Math.floor(limit/2)),settings.outputCap);
+  if(output>=limit)throw Error('Max output must be smaller than the effective context ('+limit+').');
   const template=roleplay&&opts.rawPrompt||sceneTemplate;
   if(roleplay&&data?.self)data={...data,replyStyle:replyStyles[opts.replyStyle||'detailed']};
   const {input,tokens,trimmed,view}=fit(system,template,data,limit-output);
   const prompt=system+'\nScene data\n'+input+'\nJSON response\n';
-  const sampling={};
-  for(const [id,,,,,type] of parameters){
-    if(['context','maxTokens'].includes(id)||!supported(k,type)||opts[id]==null||id==='seed'&&opts.seed===-1)continue;
-    const key=id==='rep_pen'&&!native(k)?'repetition_penalty':id;
-    sampling[key]=opts[id];
-  }
-  if(opts.stops)sampling[native(k)?'stop_sequence':'stop']=opts.stops.split(/\r?\n/).filter(Boolean);
+  const sampling=samplingOptions(settings,opts);
   let body;
   if(native(k)){
-    const params={max_length:output,max_context_length:limit,temperature:.7,...sampling};
+    const params={max_length:output,max_context_length:limit,...sampling};
     body=k==='horde'?{prompt,models:c.model?[c.model]:[],params:{...params,n:1}}:{prompt,...params};
   }else{
-    body={model:c.model,stream:false,max_tokens:output,...sampling};
+    const model=k==='gemini'?c.model?.replace(/^models\//,''):c.model;
+    body={model,stream:false,[settings.outputKey]:output,...sampling,...settings.reasoning};
     if(k==='completion')body.prompt=prompt;
     else body.messages=[{role:'system',content:system},{role:'user',content:input}];
-    if(thinking)body.reasoning={effort:c.effort,exclude:true};
   }
   return {body,tokens,limit,output,trimmed,view};
 }

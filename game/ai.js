@@ -1,7 +1,8 @@
-import {bearings,clock,direction,identity,inView,mainId,sideOf} from './scene.js';
+import {sees,seesFace,sightField,visionSettings} from './vision.js';
+import {bearings,clock,direction,identity,mainId,sideOf} from './scene.js';
 import {matchAction,namedAction,temporaryAction} from './actions.js';
 import {activityState,actionName,interruption} from './interactions.js';
-import {local,perceives,tile,relation,dimensions,locationName,distance} from './world.js';
+import {local,SIZE,tile,relation,dimensions,locationName,distance} from './world.js';
 import {zones,invitation} from './rooms.js';
 import {range,addEffect} from './engine.js';
 import {objectActions} from './objects.js';
@@ -33,21 +34,29 @@ function feelings(a,id){
   return {attitude:Object.fromEntries(dimensions.map((k,i)=>[k,scores[i]])),disposition:socialCues(scores)};
 }
 export function perception(s,a,asked,check){
-  const nearby=local(s).filter(b=>a!==b&&inView(a,b)&&perceives(s,a,b,10)).map(b=>({
+  const nearby=local(s).filter(b=>a!==b&&sees(s,a,b)).map(b=>({
     id:b.id,name:identity(s,b),x:b.x,y:b.y,distance:distance(a,b),sitting:b.seated,lying:!!b.lying,
-    facing:b.facing,sideSeen:sideOf(b,a),faceVisible:sideOf(b,a)!=='back',
+    facing:b.facing,sideSeen:sideOf(b,a),faceVisible:seesFace(s,a,b),
     characterDescription:b.publicCard?biography(s,b):undefined,
     ...feelings(a,b.id),
     visible:b.perks.filter(p=>s.catalog.perks[p.id].body).map(p=>s.catalog.perks[p.id].name),
     clothing:outfit(s,b)
   }));
-  const seen=[];
-  for(let x=a.x-10;x<=a.x+10;x++)for(let y=a.y-10;y<=a.y+10;y++){
-    const obj=tile(s,x,y)?.obj;
-    if(obj&&inView(a,{x,y})&&perceives(s,a,{x,y,node:a.node},10)){
-      const t=tile(s,x,y),verbs=objectActions(t).map(([id])=>id).filter(id=>!['cross','eat','sit'].includes(id));
-      seen.push({kind:obj,off:t.off||undefined,ref:x+','+y,verbs:verbs.length?verbs:undefined});
-    }
+  const field=sightField(s,a),seen=[],vision=visionSettings(s);
+  for(let index=0;index<field.length;index++){
+    if(!field[index])continue;
+    const x=index%SIZE,y=Math.floor(index/SIZE),t=tile(s,x,y,a.node),obj=t?.obj;
+    if(!obj)continue;
+    const verbs=objectActions(t).map(([id])=>id).filter(id=>!['cross','eat','sit'].includes(id));
+    seen.push({kind:obj,off:t.off||undefined,ref:x+','+y,verbs:verbs.length?verbs:undefined});
+  }
+  // Everything can cover 4096 tiles. Prioritize nearby usable fixtures in the prompt.
+  if(seen.length>96){
+    const score=o=>{
+      const [x,y]=o.ref.split(',').map(Number);
+      return Math.hypot(x-a.x,y-a.y)+(o.verbs||['chair','table','sofa'].includes(o.kind)?0:10);
+    };
+    seen.sort((u,v)=>score(u)-score(v));seen.length=96;
   }
   // Event IDs exist for editing. Send the combined text just once.
   const pending=s.pending?.[a.id];
@@ -73,7 +82,7 @@ export function perception(s,a,asked,check){
     'Pursue your own goal. No one needs a courtesy reply.';
   const recentTalk=lastWords>=0&&!own.slice(lastWords+1).some(e=>e.kind==='act');
 
-  return {worldContext:s.worldContext||'',clock:clock(s),turnFocus,
+  return {worldContext:s.worldContext||'',clock:clock(s),vision:vision.mode==='advanced'?vision:{mode:vision.mode},turnFocus,
     performance:recentTalk?'Your last contribution was speech. Change something physically before speaking again.':'Show a choice in action. Silence is fine.',
     perspective:{mainCharacter:pov.id,name:identity(s,pov),pronoun:'you',controlled:s.controlled},
     self:card(s,a),place:locationName(s,a),rooms:rooms.map(r=>r.name),
@@ -94,50 +103,70 @@ export async function choose(config,s,a,asked,check,signal){
   const v=await request({...config,inspect:payload=>{
     view=payload.view;config.inspect?.(payload,a);
   }},rules,view,signal,true);
-  if(!['wait','face','approach','away','hug','sit','stand','eat','exit','visit','use','cancel','interact','end'].includes(v.action))throw Error('Invalid action');
+  // An unusable command should not discard the rest of the round. Only
+  // resolve identifiers supplied to this model, never a hidden world lookup.
+  const known=[...view.nearby,...(view.heard||[])];
+  const resolve=value=>{
+    const name=short(value,128).toLowerCase();
+    if(!name)return '';
+    const hits=known.filter(b=>b.name.toLowerCase()===name);
+    return known.find(b=>b.id.toLowerCase()===name)?.id||(hits.length===1?hits[0].id:'');
+  };
+  const cmd=short(v.action,32).toLowerCase();
+  const allowed=['wait','face','approach','away','hug','sit','stand','eat','exit','visit','use','cancel','interact','end'];
+  const action=allowed.includes(cmd)?cmd:'wait';
+  const target=resolve(v.target||view.request?.from||view.activity?.with);
   const present=id=>view.nearby.some(b=>b.id===id);
-  if(v.target&&!present(v.target)&&!view.voices.includes(v.target))throw Error('Invalid target');
-  if(['approach','away','hug','interact'].includes(v.action)&&!present(v.target)
-    &&!(v.action==='approach'&&view.latestInstruction==='recall'&&v.target===view.request?.from))throw Error('Target out of sight');
-  const plan={action:v.action,target:v.target||'',...modelReply(v),
+  const plan={action,target,...modelReply(v),
     mood:short(v.mood,48),remember:short(v.remember,220),
     accept:typeof v.accept==='boolean'?v.accept:undefined,goal:short(v.goal,180),nextGoal:short(v.nextGoal,180),
     effect:view.allowedEffects.some(([id])=>id===v.effect)?v.effect:''};
-  if(v.facing!=null&&v.facing!==''){
-    if(typeof v.facing!=='string'||!Object.hasOwn(bearings,v.facing))throw Error('Invalid facing');
-    plan.facing=v.facing;
-  }
-  if(v.action==='face'&&!plan.facing){
-    const source=s.people[v.target];
-    if(!source||source.node!==a.node)throw Error('Missing facing or local target');
+  const face=short(v.facing,12).toUpperCase();
+  if(Object.hasOwn(bearings,face))plan.facing=face;
+  const source=target?s.people[target]:null;
+  const localVoice=source?.node===a.node&&view.voices.includes(target);
+  const hold=()=>({...plan,action:'wait'});
+  if(action==='face'&&!plan.facing){
+    if(!source||source.node!==a.node)return hold();
     plan.facing=direction(a,source);
   }
-  if(v.action==='interact'){
-    const entry=view.actionCatalog.find(o=>o.id===v.actionId);
-    if(v.actionId&&!entry)throw Error('Unknown action ID');
-    const label=entry?.name||actionName(v.label);
-    if(!label)throw Error('Missing interaction label');
-    const definition=entry?s.catalog.actions[entry.id]:namedAction(s,label)||temporaryAction(label,{
-      range:v.range,duration:v.duration,desc:short(v.description||v.desc,500),aliases:short(v.aliases,240)});
-    plan.label=definition.name;plan.definition={...definition};
-    if(view.activity?.status==='active'&&view.activity.with!==v.target)throw Error('Already interacting');
+  if(['approach','away','hug','interact'].includes(action)&&!present(target)){
+    if(localVoice){
+      plan.facing=direction(a,source);
+      if(action==='approach'&&view.latestInstruction==='recall'&&target===view.request?.from)return plan;
+    }
+    return hold();
   }
-  if(v.action==='end'&&!['active','approaching'].includes(view.activity?.status))throw Error('No active interaction');
-  if(v.action==='visit'||v.action==='use'){
-    if(v.action==='visit'&&view.rooms?.includes(v.room))plan.room=v.room;
+  if(action==='interact'){
+    if(view.activity?.status==='active'&&view.activity.with!==target)return hold();
+    const entry=view.actionCatalog.find(o=>o.id===v.actionId);
+    if(v.actionId&&!entry)return hold();
+    const label=entry?.name||actionName(v.label);
+    if(!label)return hold();
+    try{
+      const definition=entry?s.catalog.actions[entry.id]:namedAction(s,label)||temporaryAction(label,{
+        range:v.range,duration:v.duration,desc:short(v.description||v.desc,500),aliases:short(v.aliases,240)});
+      plan.label=definition.name;plan.definition={...definition};
+    }catch{return hold()}
+  }
+  if(action==='end'&&!['active','approaching'].includes(view.activity?.status))return hold();
+  if(action==='visit'||action==='use'){
+    const room=view.rooms?.find(r=>r.toLowerCase()===short(v.room).toLowerCase());
+    if(action==='visit'&&room)plan.room=room;
     else{
       const obj=view.objects.find(o=>o.ref===v.objectRef);
-      if(!obj)throw Error('Unknown destination');
-      if(v.action==='use'){
-        if(!obj.verbs?.includes(v.verb))throw Error('Invalid object action');
+      if(!obj)return hold();
+      if(action==='use'){
+        if(!obj.verbs?.includes(v.verb))return hold();
         plan.verb=v.verb;
       }
       [plan.x,plan.y]=obj.ref.split(',').map(Number);plan.object=obj.kind;
     }
   }
-  if(present(v.relationship?.target)&&v.relationship.delta){
+  const other=resolve(v.relationship?.target);
+  if(present(other)&&v.relationship?.delta){
     const delta=Object.fromEntries(dimensions.filter(k=>Number.isInteger(v.relationship.delta[k])).map(k=>[k,v.relationship.delta[k]]));
-    plan.relationship={target:v.relationship.target,delta};
+    plan.relationship={target:other,delta};
   }
   return plan;
 }

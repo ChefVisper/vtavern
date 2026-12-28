@@ -1,0 +1,145 @@
+# vTavern geliştirme listesi
+
+İşaretli maddeler v0.8.1 koduna eklendi. Diğer sürümler önerilen geliştirme sırasını gösterir. Her maddede önce oyuncunun karşılaşacağı davranış, ardından uygulama yöntemi yer alır. Sürüm numaraları planlama amaçlıdır.
+
+## v0.8.1 · Model uyumluluğu ve görüş
+
+### Model ayarları
+
+- [x] **Sayısal başlangıç değerleri.** Parameters sekmesi bağlamı, çıktı sınırını ve etkin örnekleme değerlerini gösterir. Form ve istek önizlemesi aynı model profilini kullanır. Alanı temizlemek önerilen değeri geri getirir.
+- [x] **Model özelliklerini al.** Fetch models ile gelen destek listesi ve token sınırları, sağlayıcı bunları bildiriyorsa seçilen modelle birlikte cihazda kalır. Desteklenmeyen alanlar gizlenir.
+- [x] **Thinking seviyeleri.** Auto, None, Min, Low, Medium, High ve Max arasından seçim yapılır. Sağlayıcıya gönderilecek karşılık menünün altında görünür. Ayarlanamayan modellerde efor alanı gönderilmez.
+- [x] **Uyumluluk hatalarını yönet.** HTTP 400 veya 422 belirli bir alanı reddederse istek o alan düzeltilerek en fazla bir kez tekrarlanır. Last sent, son gövdeyi ve değiştirilen alanı gösterir.
+
+### Görüş ve tur akışı
+
+- [x] **Üç görüş modu.** Settings → Vision içinde Everything aktif bölgenin tamamını, Classic eski ön yarım alanı, Advanced yakın kare ile ileri koninin birleşimini kullanır.
+- [x] **Yakın kare ve koni.** Başlangıçta merkez dahil 5×5 kare ile 12 kare uzunluğunda 100° koni kullanılır. Yarıçap 0–8, uzunluk 1–32 ve açı 15–180° arasında değişir. Advanced modunda ışınları sadece duvar keser.
+- [x] **Harita katmanı.** Tek gözlemci veya yerel NPC grubu seçilir. Yeşil yakın alanı, mavi görüş alanının geri kalanını, lacivert görünmeyen kareleri belirtir. Hesaplanan alanlar konum, yön, engel ve ayarlar değişene kadar tekrar kullanılır.
+- [x] **Görüş dışında oyun devam eder.** Ses, hareket ve yüz ifadesi ayrı değerlendirilir. Geçersiz hedef veya eksik komut beklemeye dönüşür. Geçerli anlatım korunur ve daha önce kabul edilen rota sürebilir. Gerçek API hataları görünür kalır.
+
+## v0.9.0 · Prompt düzenleyici ve yanıt inceleme
+
+### Modüller ve yazı tarzı
+
+- [ ] **Prompt blokları.** Temel kurallar, karakter, anlatım, diyalog, aksiyon, konum, hafıza, ilişkiler, dünya, çıktı ve özel talimatlar ayrı düzenlenebilsin. Blokları kimlik, sıra ve etkinlik alanlarıyla kaydet. Zorunlu çıktı biçimini derleme sonunda bir kez ekle.
+- [ ] **Stil ayarları.** Yanıt uzunluğu, hareket ve konuşma oranı, inisiyatif, gerçekçilik ve betimleme yoğunluğu seçilebilsin. Seçimleri kısa yazım yönergelerine çevir. Sessiz bir turda sırf oranı tutturmak için replik üretme.
+- [ ] **Hazır profiller.** Kısa, roman tarzı ve simülasyon ağırlıklı profiller arasında geçiş yapılsın. Kullanıcının kopyalarını sürümlü JSON olarak sakla. Eski özel promptları düzenlenebilir bir bloğa taşı.
+
+### Tur inceleyicisi
+
+- [ ] **Neden bunu yaptı?** Bir karakterin turu açıldığında gördüğü kişiler, duyduğu sözler, seçilen komut, rota ve uygulanmayan hareketin nedeni görünsün. Motorun kararlarını olay kimliğiyle eşleştir.
+- [ ] **İstekten sohbete.** Gönderilen prompt, modelin sahne yanıtı ve ekrana ulaşan metin yan yana incelenebilsin. Gizlenen hareketi, bağlamdan çıkarılan veriyi, gecikmeyi ve varsa gerçek token kullanımını göster. Anahtarları ve modelin özel akıl yürütmesini kaydetme.
+
+## v0.10.0 · Kişilik ve inisiyatif
+
+### Karakter davranışı
+
+- [ ] **Kişilik eksenleri.** Dışadönüklük, özgüven, empati, dürtüsellik, dürüstlük, merak, sabır ve konuşkanlık düzenlenebilsin. Karttaki temel değerleri perk, duygu ve geçici etkilerle birleştir. Yalnızca anlamlı eğilimleri sahneye aktar.
+- [ ] **İç monolog.** İsteğe bağlı kısa bir kurmaca düşünce karakterin özel günlüğünde görünsün. Bunu ayrı bir anlatım alanı olarak üret. Duyma ve ortak hafıza akışına sokma.
+- [ ] **İnisiyatif.** Katie bir konu açabilir, Alice oyuna katılabilir veya ikisi de kendi işini sürdürebilir. İlgi, yakınlık, son konuşma ve meşguliyete göre adayları sırala. Herkesin aynı anda oyuncuya dönmesini önle.
+
+### Hedefler
+
+- [ ] **Niyetler.** Uzun vadeli amaç, kısa vadeli hedef, mevcut iş, sıradaki adım ve gizli niyet ayrı tutulsun. Her hedefe öncelik, kaynak ve tamamlanma koşulu ekle. Gizli niyeti yalnızca sahibinin isteğine koy.
+- [ ] **Fikir değiştirme.** Alice mutfağa giderken geri çağrılırsa duyduğu anda kararını yeniden değerlendirsin. Yeni bilgi geldiğinde rotayı ilerletmeden önce devam, duraklat, değiştir veya vazgeç kararını işle.
+
+## v0.11.0 · Anılar ve karaktere özel bilgiler
+
+### Hafıza
+
+- [ ] **Olay anıları.** Önemli bir tartışma aylar sonra hatırlanırken sıradan selamlar zamanla silikleşsin. Anıya tarih, yer, katılımcılar, önem, duygu ve unutulma süresi ekle. İlgili anıları bağlam bütçesine göre seç.
+- [ ] **Bilginin kaynağı.** Görülen, duyulan, söylenti, inanç, sır, söz ve şüphe birbirinden ayrılsın. Her bilgide kaynak olay, aktaran kişi, güven düzeyi ve bilen kişiler bulunsun. Geri alma veya mesaj düzenlemede ilgili kayıtları güncelle.
+
+### Sosyal bilgi akışı
+
+- [ ] **Dedikodu ve sırlar.** Katie, Alice'in kendisine söylediğini uygun bulursa başkasına aktarabilsin. Aktarım zincirini kaydet. Anıyı yalnızca konuşmayı gerçekten duyan kişilere ekle.
+- [ ] **Yalan ve yanlış anlama.** İki karakter aynı olay hakkında farklı şeylere inanabilsin. Çelişkileri ayrı iddialar olarak tut. Yeni kanıt geldiğinde güven düzeyini ve kaynağa duyulan güveni güncelle.
+
+## v0.12.0 · Günlük yaşam ve arka plandaki işler
+
+### İhtiyaçlar ve rutinler
+
+- [ ] **İhtiyaçlar.** Açlık, susuzluk, enerji, hijyen, sosyallik, eğlence, tuvalet, konfor, stres ve mahremiyet ayrı ayrı açılıp hızları ayarlanabilsin. Değişimleri oyun saatine bağla ve her ihtiyacı uygun eşya veya eylemlerle eşleştir.
+- [ ] **Günlük program.** Karakterler belirli saatlerde yemek yemeye, çalışmaya veya dinlenmeye yönelsin. Zaman aralığı, oda etiketi, uygun nesne ve öncelik tanımla. Daha önemli bir olay bitince yarım kalan işi değerlendir.
+
+### Simülasyon maliyeti
+
+- [ ] **Aktif bölgedeki diğer odalar.** Oyuncu odadan çıkınca kabul edilmiş işler sürebilsin. Rota ve zamanlayıcıları yerel motor ilerletsin. Beklenmedik seçimlerde veya önemli konuşmalarda AI bütçesi kullan. Diğer bölgelerin duraklatılmasını koru.
+- [ ] **Takılma önleme.** Dolu sandalye veya kapanan yol karakteri sonsuz bekletmesin. Ulaşılabilir alternatifleri yeniden sırala, belirli sayıda başarısız denemeden sonra hedefi değiştir.
+
+## v0.13.0 · İlişkiler
+
+### İki karakter arasındaki bağ
+
+- [ ] **Yönlü duygular.** Bağlanma, kıskançlık, hayranlık, bağımlılık, rahatlık, merak, kin, sadakat ve şüphe için ayrı değerler ekle. Alice'in Katie'ye bakışıyla Katie'nin Alice'e bakışını bağımsız hesapla. Manuel kilitlenen alanları koru.
+- [ ] **İlişki özellikleri.** Ortak sır, eski dostluk, rekabet ve borç gibi özellikler yalnızca ilgili iki kişi arasında çalışsın. Her bağ için sahipler, başlangıç olayı, tek veya çift yön ve bitiş koşulu sakla.
+- [ ] **İlişki günlüğü.** Bir güven değişikliğine dokununca sebebi ve kaynak konuşma açılsın. Önceki değer, fark ve olay kimliğini kaydet. Aynı olayı ikinci kez puanlama.
+
+## v0.14.0 · Eşyalar ve odalar
+
+### Envanter
+
+- [ ] **Tekil eşyalar.** Aynı türden iki anahtarın farklı sahipleri olabilsin. Her eşyada kimlik, açıklama, sahip, konum, kondisyon, değer, içerik ve son kullanıcı bilgisi sakla.
+- [ ] **Taşıma ve saklama.** Çekmeceyi açma, eşya alma, bırakma, saklama, verme ve hediye etme eylemlerini ekle. Eşyayı işlem başına tek konuma taşı. Kapalı kutu içeriğini görmeyenlerin sahnesine gönderme.
+- [ ] **Kullanılabilir eşyalar.** Yiyecek tüketilebilsin, anahtar belirli bir kilidi açsın, günlük okunup yazılabilsin. Eylem gerçekleştiğinde miktarı, erişim iznini ve tanıkların anılarını birlikte güncelle.
+
+### Oda kuralları
+
+- [ ] **Kişisel alan.** Bir odaya sahip, izinli kişiler ve mahremiyet seviyesi atanabilsin. İzinsiz giriş öncesinde kapı çalma, bekleme veya geri dönme seçeneği sun. Kilitli geçişleri rota hesabına kat.
+- [ ] **Oda atmosferi.** Işık, sıcaklık, atmosfer ve ses yalıtımı oda etiketinden ayarlanabilsin. Yalıtımı duyma kaybına, sıcaklığı konfora, atmosferi karakterin sahne bilgisine bağla.
+
+## v0.15.0 · Birden fazla adımlı aksiyonlar
+
+### Süre, tepki ve kesintiler
+
+- [ ] **Aşamalı işler.** Yemek hazırlama, pişirme ve servis etme sırayla gerçekleşsin. Her aşamaya gereken eşya, konum, süre ve sonuç ekle. Sonucu aşama bittiğinde uygula.
+- [ ] **Karşılık verme.** Bir karakter kabul edebilsin, reddedebilsin, kaçınabilsin, araya girebilsin, karşılık verebilsin, görmezden gelebilsin veya açıklama isteyebilsin. Tepkiyi mesafe ve ilişkinin izin verdiği sonuçlarla eşleştir.
+- [ ] **Eş zamanlı işler.** Konuşurken kitap okumak veya yemek karıştırmak mümkün olsun. El, duruş ve dikkat gereksinimlerini karşılaştır. Çakışmada işi duraklat, şartlar düzelince kalan aşamadan sürdür.
+
+## v0.16.0 · Ses, dikkat ve beden dili
+
+### Ses seviyesi
+
+- [ ] **Konuşma şiddeti.** Fısıltı, alçak ses, normal konuşma, yüksek ses, bağırma ve çığlık için başlangıç menzillerini sırasıyla 2, 4, 9, 16, 25 ve 40 kare yap. Advanced duyma hesabında açık alan menzilini duvar, kapı ve oda yalıtımıyla azalt.
+- [ ] **Dikkat ve çevresel görüş.** Görünür bir ayrıntıyı fark etme olasılığı yapılan işe göre değişsin. Önce görüş alanını hesapla, sonra isteğe bağlı dikkat kontrolünü olay başına tek kez uygula. Sonucu harita ve hafızada ortak kullan.
+
+### Duruş ve mahremiyet
+
+- [ ] **Baş yönü ve duruş.** Ayakta, otururken, yatarken, diz çökerken, çömelirken, yaslanırken, yürürken ve koşarken farklı hareketler mümkün olsun. Baş yönünü gövdeden ayrı tut. Bakış konisini başa, hareket maliyetini duruşa bağla.
+- [ ] **Mahremiyet tepkileri.** Karakterler başkalarının bakışını veya birinin kapıda beklediğini fark edince mesafe koyabilsin. Tepkiyi gerçekten algılanmış olay, oda kuralı ve ilişkiyle sınırla.
+
+## v0.17.0 · Hikâye dalları ve yönetim araçları
+
+### Kayıt ve sohbet
+
+- [ ] **Alternatif yanıtlar.** Bir karakterin mesajını kaydırarak farklı yanıtlar üret. O karakterden önceki tur durumunu sakla. Değişiklikten etkilenen sonraki olayları yeni dalda ilerlet, eski dalı koru.
+- [ ] **Kayıt ve kart aktarımı.** Dünyaları, kayıtları ve karakter kartlarını sürümlü JSON olarak içe ve dışa aktar. İçe almadan önce alanları doğrula ve kimlik çakışmasını önizlet. API anahtarlarını dışarı aktarma.
+- [ ] **Sohbet araması.** Metin, karakter, oda ve tur araması ile sabitlenmiş satırlar ekle. Sonuca dokununca ilgili olaya git. Gizli anıları ortak günlüğe taşıma.
+
+### İzleme ve yönetmen araçları
+
+- [ ] **Seyirci modu ve hızlı ilerleme.** Oyuncu müdahalesi olmadan sınırlı sayıda tur yürütülsün. Doğrudan hitap, önemli olay, hata, bütçe sınırı veya kullanıcı durdurması anında ilerlemeyi kes.
+- [ ] **Yönetmen modu.** İstenilen turda hava değişikliği, kapı sesi veya ziyaretçi planlanabilsin. Olay kuyruğundan dünya durumunu güncelle ve yalnızca etkilenen karakterlere algılarını ilet.
+
+## v0.18.0 · Yaşayan çevre
+
+### Takvim ve hava
+
+- [ ] **Mevsimler ve gün ışığı.** Oyun saatine takvim, mevsimler, gün doğumu ve batımı ekle. Gün ışığını pencere, perde ve panjur durumuyla birlikte hesapla.
+- [ ] **Yağış ve gök gürültüsü.** Yağmur açık alanda konuşmayı maskeleyebilsin. Gök gürültüsünü bir ses olayı olarak üret. Islanma ve sıcaklık değişimini dışarıda geçirilen süreye bağla.
+- [ ] **Elektrik ve özel odalar.** Elektrik kesildiğinde ilgili lambalar ve cihazlar dursun. Odalara ayrı devre, ısıtma ve ışık kaynağı ata. Oda sahibinin mahremiyet kurallarını koru.
+
+## v1.0.0 · Kararlılık, erişilebilirlik ve maliyet
+
+### Telefon ve masaüstü
+
+- [ ] **Esnek arayüz.** Harita ve sohbet genişliğini sürükleyerek ayarla. Telefonda katlanabilir paneller, büyük dokunma hedefleri ve renk dışında simgeyle de anlaşılabilen harita açıklamaları sun. Düzeni cihaza kaydet.
+- [ ] **Performans.** Uzun sohbetlerde yalnızca görünen satırları çiz. Harita katmanlarını değişen karelerde yenile. Geri alma geçmişini sınırlı tut ve uzun kayıtların bellek kullanımını düşük donanımda ölç.
+- [ ] **Kayıt güvenilirliği.** Şema yükseltmelerinden önce geri yüklenebilir kopya oluştur. Yarım yazma, çevrimdışı açılış, tur iptali ve dallar arası geçişte önceki kaydın korunmasını doğrula.
+
+### AI bütçesi
+
+- [ ] **Karaktere özel modeller.** Karakter kartında isteğe bağlı bir model profili seçilebilsin. Seçilmezse ortak bağlantıyı kullan. Anahtarları yalnızca cihazdaki bağlantı kaydında tut.
+- [ ] **Tur başına token sınırı.** İstek adediyle birlikte giriş ve çıkış bütçesi de belirlenebilsin. Önce doğrudan hitap edilen karakteri ve devam eden etkileşimleri sırala. Bütçe bitince bekleyen konuşmaları sakla, kabul edilmiş rutinleri yerel olarak sürdür.
+- [ ] **Yayın kontrolü.** Eski kayıt, farklı sağlayıcılar, görüş ve duyma katmanları, hareket, eşya sahipliği ve dalları birlikte kapsayan senaryolar hazırla. Gerçek API kullanımını ayrıca seçilebilir tut.

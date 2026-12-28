@@ -17,8 +17,8 @@ function access(mode,operation){
 }
 const encode=s=>new TextEncoder().encode(s);
 const seal=(c,iv)=>({name:'AES-GCM',iv,additionalData:encode(c.provider+'\n'+c.url)});
-export async function saveConnection({provider,url,model,effort,key}){
-  const data={provider,url,model,effort};
+export async function saveConnection({provider,url,model,effort,capabilities,key}){
+  const data={provider,url,model,effort,capabilities};
   if(key){
     data.handle=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);
     data.iv=crypto.getRandomValues(new Uint8Array(12));

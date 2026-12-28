@@ -21,9 +21,6 @@ export const inView=(observer,actor)=>sideOf(observer,actor)!=='back';
 export function facial(text){
   return /smil|smirk|grin|wink|frown|sneer|blush|eyebrow|eyes?\b|glanc|gaze|expression|teeth|tongue|mouth|grimac|pout|lip[s]?\b|winc|blink|gülüm|gulum|sırıt|sirit|göz|goz|kaş|dudak|surat|yüzü|yuzu|bakış|sırı[tş]|tebessüm|tebessum|gülüş|gulus|ağzı|dişleri/i.test(text);
 }
-export function canReadGesture(observer,actor,text){
-  return observer===actor||inView(observer,actor)&&(sideOf(actor,observer)!=='back'||!facial(text));
-}
 export function mainId(s){return s.people[s.mainCharacter]?s.mainCharacter:s.controlled}
 export function identity(s,a){return a.name==='You'&&mainId(s)!==a.id?'Traveler':a.name}
 export function clock(s){

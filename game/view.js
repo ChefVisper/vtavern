@@ -1,3 +1,4 @@
+import {visionMap} from './vision.js';
 import {bearings,identity,clock} from './scene.js';
 import {hearingMap} from './hearing.js';
 import {zones} from './rooms.js';
@@ -69,7 +70,19 @@ export function viewport(board,get,tap,placing=()=>false){
     const shade=ctx.createRadialGradient(w/2,h/2,Math.min(w,h)*.25,w/2,h/2,Math.hypot(w,h)/2);
     shade.addColorStop(0,'#0c0b1500');shade.addColorStop(.7,'#0c0b1525');shade.addColorStop(1,'#07081191');
     ctx.fillStyle=shade;ctx.fillRect(0,0,w,h);
-    if(s.options.overlay){
+    if(s.options.visionOverlay){
+      const selected=s.people[s.options.viewer];
+      const eyes=selected&&selected.node===s.node?[selected]:local(s).filter(a=>a!==playerOf(s));
+      const field=visionMap(s,eyes);
+      const colors=['#090d31a6','#46bcff52','#4be5a164'];
+      for(let y=Math.max(0,Math.floor(-top/z));y<Math.min(SIZE,(h-top)/z);y++)
+        for(let x=Math.max(0,Math.floor(-left/z));x<Math.min(SIZE,(w-left)/z);x++){
+          ctx.fillStyle=colors[field[y*SIZE+x]];
+          ctx.fillRect(left+x*z,top+y*z,z,z);
+        }
+      ctx.strokeStyle='#b8ffe1';ctx.lineWidth=2;
+      for(const a of eyes)ctx.strokeRect(left+a.x*z,top+a.y*z,z,z);
+    }else if(s.options.overlay){
       const listener=s.people[s.options.listener];
       const ears=listener&&listener.node===s.node?[listener]:local(s).filter(a=>a!==playerOf(s));
       const overlay=hearingMap(s,ears);

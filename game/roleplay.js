@@ -1,4 +1,5 @@
-import {dimensions,relation,perceives} from './world.js';
+import {sees} from './vision.js';
+import {dimensions,relation} from './world.js';
 
 // Only dialogue reaches the speech channel. A starred sound can be heard,
 // while a highlighted detail stays visual and never issues movement orders.
@@ -42,7 +43,7 @@ export function recall(a){
 export function shiftBond(s,a,change){
   if(!change||!Object.hasOwn(s.people,change.target)||a.locked['bond:'+change.target])return false;
   const other=s.people[change.target];
-  if(other===a||!perceives(s,a,other,9)||!change.delta||typeof change.delta!=='object')return false;
+  if(other===a||!sees(s,a,other)||!change.delta||typeof change.delta!=='object')return false;
   const values=relation(a,other.id).slice();
   let applied=false;
   for(const [i,name] of dimensions.entries()){
