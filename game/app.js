@@ -899,7 +899,7 @@ function handle(action){
     case 'editdef':return editDefinition(id,k);
     case 'entry':return editEntry(id,k,v);
     case 'remove':return removeEntry(id,k,v);
-    case 'life':return characterEditor(state,state.people[id],director,{form,playing:!editing,finish(){commit();profile(id,1)}});
+    case 'life':return characterEditor(state,state.people[id],director,{form,config,playing:!editing,finish(){commit();profile(id,1)}});
     case 'edit':return editPerson(id,k);
     case 'lock':{
       const a=state.people[id];a.locked[k]=!a.locked[k];commit();return profile(id,k==='clothes'?2:0);
@@ -1038,7 +1038,7 @@ function profile(id,tab=0){
   }else if(tab===2){
     html=wardrobe({...a,name:identity(state,a)},c.clothes,{esc,btn})+'<hr>'+group('perks',true);
   }else if(tab===3){
-    html='<form id="longterm">'+row(area('Pinned facts · always included','pins',a.pins,3))+
+    html=(activeDirector()?row(btn('life:'+id,'V2 · Memories & private thoughts')):'')+'<form id="longterm">' +row(area('Pinned facts · always included','pins',a.pins,3))+
       row(submit('Save memory'))+'</form><hr><h3>Remembered facts</h3>'+
       (a.facts.length?a.facts.slice().reverse().map(f=>'<p><small>Turn '+f.turn+'</small> '+esc(f.text)+'</p>').join(''):sub('No facts yet.'))+
       '<hr><h3>Recent observations</h3>'+logRows(a.memory);

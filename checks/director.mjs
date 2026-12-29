@@ -279,3 +279,18 @@ test('solo model commands and clothing lore respect IDs and covered slots',async
   assert.equal(plan.action,'self');assert.ok(perform(s,alice,plan));
   assert.equal(sessions(s,alice)[0].ids.length,1);
 });
+
+import {learn} from '../game/life.js';
+test('long principles survive plan changes, recall weights confidence, private switches remove prompt evidence',()=>{
+  const {s,alice}=setup(),c=options();
+  const mem=(text,importance,confidence,enabled=true)=>({text,importance,confidence,enabled,kind:'belief',turn:s.turn});
+  alice.life={intent:{long:'Keep promises'},memories:[mem('Amber',40,20),mem('Blue',40,90),mem('Green',100,0),mem('Red',100,100,false)],
+    thoughts:[{text:'Visible to self'},{enabled:false,text:'Hidden from self'}]};
+  for(const decision of ['change','abandon']){
+    learn(s,alice,c,{intention:{decision,goal:'Find it'}},[]);
+    const v=scene(s,c);
+    assert.equal(v.intention.long,'Keep promises');
+    assert.deepEqual(v.recall.map(m=>m.text),['Green','Blue','Amber']);
+    assert.equal(v.previousThought,'Visible to self');
+  }
+});

@@ -1,3 +1,4 @@
+import {drafts} from './drafting.js';
 import {prefKey,settings,preset,limits,rates,switches,kinds,axes,baseDNA,clamp} from './director.js';
 import {variables,core,contract} from './composer.js';
 import {zones} from './rooms.js';
@@ -158,7 +159,9 @@ export function directorEditor(form,initial,records){
   }};
 }
 
-export function characterEditor(s,a,c,{form,finish,playing}){
+const draft=kind=>text('idea_'+kind,'Idea for AI (optional)','',400)+'<button type="button" data-draft="'+kind+'">Draft with AI</button> <small role="status"></small>';
+export function characterEditor(s,a,c,{form,finish,playing,config}){
+  const hint=key=>c.on[key]?'':'<p>Disabled in V2 settings. Changes are stored for later.</p>';
   const life=a.life||{};
   const dna=Object.entries(axes).map(([k,[low,high]])=>'<label class="vAxis">'+esc(k)+'<output>'+baseDNA(a,k)+'</output>'+
     '<input data-key="dna_'+k+'" type="range" min="0" max="100" value="'+baseDNA(a,k)+'"><small>'+low+' ↔ '+high+'</small></label>').join('');
@@ -167,19 +170,25 @@ export function characterEditor(s,a,c,{form,finish,playing}){
   const rows=(life.schedule||[]).concat({}).map((r,i)=>'<div class="vSlot">'+text('task'+i,'Activity',r.task,100)+
     grid(input('start'+i,'From hour',r.start??8,0,23)+input('end'+i,'Until',r.end??10,0,24))+
     select('room'+i,'Destination',{'':'Stay nearby',...options},r.room)+'</div>').join('');
-  const log=(life.thoughts||[]).slice().reverse().map(t=>'<p><small>Turn '+t.turn+'</small> '+esc(t.text)+'</p>').join('');
-  const notes=(life.memories||[]).map((m,i)=>'<div class="vSlot">'+check('forget'+i,'Forget · '+m.kind+' · '+(m.source||'self')+' · '+m.confidence+'% confidence',false)+'<p>'+esc(m.text)+'</p></div>').reverse().join('');
+  const log=(life.thoughts||[]).map((t,i)=>'<div class="vSlot">'+text('t'+i,'Turn '+t.turn,t.text,300)+
+    grid(check('show'+i,'Enabled',t.enabled!==false)+check('drop'+i,'Delete',false))+'</div>').reverse().join('');
+  const notes=(life.memories||[]).map((m,i)=>'<div class="vSlot">'+text('m'+i,m.kind+' · '+(m.source||'self'),m.text,240)+
+    grid(input('imp'+i,'Importance',m.importance??40)+input('conf'+i,'Confidence',m.confidence??100)+
+    check('keep'+i,'Enabled',m.enabled!==false)+check('forget'+i,'Forget',false))+'</div>').reverse().join('');
   const choices=Object.fromEntries(Object.values(s.people).filter(b=>playing&&a.id===s.controlled&&reachable(s,a,b)).map(b=>['give:'+b.id,'Give to '+b.name]));
   const items=bag(a).map((item,i)=>select('item'+i,esc(item.name),{keep:'Keep',...choices,...(playing&&a.id===s.controlled&&item.type!=='object'?{consume:'Consume'}:{}),remove:'Remove'},'keep')).join('');
   const intent=life.intent||{};
   form(a.name+' · V2','UserRound','<div id="life">'+
     '<div class="vHero"><strong>'+esc(a.name)+'</strong><p>'+esc(life.intent?.goal||a.goal||'No current goal')+'</p><small>'+bag(a).length+' items · '+(life.memories?.length||0)+' memories · '+(life.thoughts?.length||0)+' thoughts</small></div>'+
     fold('Personality DNA',dna,true)+fold('Needs · current pressure',levels)+
-    fold('Personal intentions',text('goal','Short-term goal',intent.goal)+text('next','Next step',intent.next)+text('private','Hidden motive',intent.private)+check('paused','Pause initiative',intent.paused))+
+    fold('Personal intentions',hint('intentions')+'<p>Long is a lasting principle. The model weighs it against the current goal. It can change or abandon the short plan but cannot replace this principle.</p>'+
+      text('long','Long · guiding principle',intent.long,300)+text('goal','Short-term goal',intent.goal)+text('next','Next step',intent.next)+text('private','Hidden motive',intent.private)+check('paused','Pause initiative',intent.paused)+draft('intentions'))+
     fold('Daily routine','<p>24-hour time. Overnight ranges are supported. Clear an activity to remove it. First match wins.</p>'+rows)+
-    fold('Private thoughts',log||'<p>None recorded yet.</p>')+
-    fold('Memories · '+(life.memories?.length||0),text('note','New memory','',240)+select('kind','Type',Object.fromEntries(kinds.map(k=>[k,k])),'knowledge')+
-      grid(input('importance','Importance',80)+input('confidence','Confidence',100))+notes)+
+    fold('Private thoughts',hint('thoughts')+'<p>Only the latest enabled thought guides the next decision. Other characters cannot hear it. Live hides other minds. Keeps 16 entries.</p>'+
+      text('thought','New private thought','',300)+draft('thought')+log)+
+    fold('Memories · '+(life.memories?.length||0),hint('memory')+'<p>Importance raises recall priority alongside related words, recency and place. Confidence measures belief. Below 50 is uncertain, even if important. Higher confidence breaks close ranking ties. Recall competes for '+c.recall+' tokens. Keeps 96 entries.</p>'+
+      '<p>Disabled memories and disabled types are excluded from recall. Enabled types · '+esc(kinds.filter(k=>c.flags[k]).join(', ')||'none')+'</p>'+text('note','New memory','',240)+select('kind','Type',Object.fromEntries(kinds.map(k=>[k,k])),'knowledge')+
+      grid(input('importance','Importance',80)+input('confidence','Confidence',100))+draft('memory')+notes)+
     fold('Inventory · '+bag(a).length,items+text('newItem','New item','',60)+select('type','Item type',{object:'Object',food:'Food',drink:'Drink'},'object')+'<p>Give items from your controlled character to an adjacent person. Up to 32 items.</p>')+'</div>',()=>{
       const d=read(document.querySelector('#life'));
       const schedule=[];
@@ -202,10 +211,15 @@ export function characterEditor(s,a,c,{form,finish,playing}){
         recipients.set(b,count);
       });
       a.life=life;life.schedule=schedule;
-      life.intent={goal:d.goal,next:d.next,private:d.private,paused:d.paused};
+      life.intent={long:d.long,goal:d.goal,next:d.next,private:d.private,paused:d.paused};
       life.dna=Object.fromEntries(Object.keys(axes).map(k=>[k,+d['dna_'+k]]));
       life.needs=Object.fromEntries(Object.keys(rates).map(k=>[k,d['need_'+k]]));
-      life.memories=(life.memories||[]).filter((_,i)=>!d['forget'+i]);
+      life.thoughts=(life.thoughts||[]).flatMap((t,i)=>d['drop'+i]||!d['t'+i]?[]:[{...t,text:d['t'+i],enabled:d['show'+i]}]);
+      if(d.thought){
+        life.thoughts.push({turn:s.turn,at:s.sequence,text:d.thought,enabled:true});
+        life.thoughts=life.thoughts.slice(-16);
+      }
+      life.memories=(life.memories||[]).flatMap((m,i)=>d['forget'+i]||!d['m'+i]?[]:[{...m,text:d['m'+i],enabled:d['keep'+i],importance:d['imp'+i],confidence:d['conf'+i]}]);
       if(d.note){
         life.memories.push({turn:s.turn,kind:d.kind,text:d.note,importance:d.importance,confidence:d.confidence,source:'self'});
         life.memories=life.memories.slice(-96);
@@ -218,5 +232,10 @@ export function characterEditor(s,a,c,{form,finish,playing}){
       if(d.newItem)(life.items??=[]).push({id:crypto.randomUUID(),name:d.newItem,type:d.type});
       finish();
     });
+  drafts(document.querySelector('#life'),config,a,{
+    intentions:{long:'lasting personal principle',goal:'short-term aim',next:'one next step',private:'hidden motive'},
+    thought:{thought:'one private first-person thought'},
+    memory:{note:'event or claim to remember',kind:kinds.join('|'),importance:75,confidence:90}
+  });
   for(const el of list(document,'#life input[type=range]'))el.oninput=()=>el.previousElementSibling.value=el.value;
 }

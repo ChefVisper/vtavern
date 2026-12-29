@@ -35,6 +35,8 @@ export function compose(c,v){
   if(flags.mood)lines.push('Optional mood.');
   if(v.allowedEffects.length)lines.push('Optional effect ID from allowedEffects.');
   if(on.relations&&flags.bonds&&v.nearby.length)lines.push('Optional relationship:{target,delta:{Trust:1}}. Use attitude keys, -5 to +5.');
+  if(v.intention?.long)lines.push('Use intention.long as a lasting guiding principle when deciding. Only revise short plans.');
+  if(v.recall.length)lines.push('Importance measures salience, confidence measures belief. Treat confidence below 50 as uncertain. Never treat a rumor as witnessed fact.');
   if(on.thoughts)lines.push('Optional thought string is private, never part of beat or say.');
   if(on.intentions)lines.push('Optional intention:{decision:continue|pause|resume|change|abandon,goal,next,private}. Use a matching action to start a new route.');
   const types=kinds.filter(k=>flags[k]);

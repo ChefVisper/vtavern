@@ -102,9 +102,9 @@ function memories(s,a,c,v){
   const cues=words([v.place,v.request?.speech,v.request?.actions,v.self.goal,...v.nearby.map(b=>b.name),
     ...v.history.slice(-4).map(e=>e.text)].join(' '));
   const entries=[...a.facts.filter(f=>c.flags.episode&&(!f.event||c.on.hearing)).map(f=>({text:f.text,turn:f.turn,kind:'episode'})),
-    ...(a.life?.memories||[]).filter(f=>c.flags[f.kind])];
+    ...(a.life?.memories||[]).filter(f=>f.enabled!==false&&c.flags[f.kind])];
   const ranked=entries.map(f=>{
-    let score=(f.importance??40)/20+3/(1+(s.turn-f.turn)/15);
+    let score=(f.importance??40)/20+(f.confidence??100)/100+3/(1+(s.turn-(f.turn??s.turn))/15);
     for(const word of words(f.text))if(cues.has(word))score+=3;
     if(f.place===v.place)score+=1;
     return {f,score};
@@ -179,8 +179,12 @@ export function learn(s,a,c,d,sources,place){
   }
   if(c.on.intentions&&d.intention){
     const {decision,...fields}=d.intention;
-    if(decision==='abandon')delete life.intent;
-    else life.intent={...(decision==='change'?{}:life.intent),...Object.fromEntries(Object.entries(fields).filter(([,v])=>v)),paused:decision==='pause'};
+    const enduring=life.intent?.long?{long:life.intent.long}:{};
+    if(decision==='abandon'){
+      if(enduring.long)life.intent=enduring;
+      else delete life.intent;
+    }
+    else life.intent={...(decision==='change'?enduring:life.intent),...Object.fromEntries(Object.entries(fields).filter(([,v])=>v)),paused:decision==='pause'};
   }
 }
 export function socialSnapshot(a){
