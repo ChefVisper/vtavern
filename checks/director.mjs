@@ -252,3 +252,30 @@ test('main perspective survives control changes and leaves quoted speech intact'
   const plan=await model(options())(s,alice,false,false);
   assert.equal(plan.parts[0].text,'You wave.');assert.equal(plan.say,'Alice speaking.');
 });
+import {sessions,endActivity,progress} from '../game/interactions.js';
+import {clothingLore} from '../game/appearance.js';
+test('simultaneous self and shared activities end independently and survive save',()=>{
+  const {s,p,alice}=setup();
+  for(let i=0;i<15;i++)assert.ok(act(s,{action:'self',definition:{...s.catalog.actions.brushTeeth,name:'Task '+i}}));
+  for(const key of ['thumb','arms']){
+    const definition=s.catalog.actions[key];
+    assert.ok(act(s,{action:'interact',definition,label:definition.name,target:alice.id}));
+  }
+  assert.equal(sessions(s,p).length,17);
+  s.turn++;progress(s);assert.equal(sessions(s,p)[5].turns,2);
+  endActivity(s,p,undefined,sessions(s,p)[5]);assert.equal(sessions(s,p).length,16);
+  alice.x+=8;progress(s);
+  assert.equal(sessions(s,p).length,14);
+  assert.equal(sessions(upgrade(structuredClone(s)),p).length,14);
+});
+test('solo model commands and clothing lore respect IDs and covered slots',async t=>{
+  const {s,p,alice}=setup();s.options.clothing='light';s.options.rp='omniscient';
+  p.gear.coat='cloak';const top=s.catalog.clothes[p.gear.body].name;
+  assert.ok(!clothingLore(s,p).includes(top));assert.ok(clothingLore(s,p,true).includes(top));
+  p.exposed={body:p.gear.body};assert.ok(clothingLore(s,p).includes(top+'*'));
+  s.options.clothing='full';assert.match(clothingLore(s,p),/body · .*visible/);
+  mock(t,{action:'self',actionId:'brushTeeth'});
+  const plan=await model(options())(s,alice,false,false);
+  assert.equal(plan.action,'self');assert.ok(perform(s,alice,plan));
+  assert.equal(sessions(s,alice)[0].ids.length,1);
+});

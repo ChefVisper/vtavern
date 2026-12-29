@@ -4,7 +4,7 @@ import {sees} from './vision.js';
 import {queuePart} from './journal.js';
 import {identity,mainId,tick,turnTo} from './scene.js';
 import {cleanAction,rememberAction,namedAction,temporaryAction} from './actions.js';
-import {inReach,session,partner,activityCue,startActivity,endActivity,failedActivity,reconcile,progress,interruption,endsActivity} from './interactions.js';
+import {inReach,session,sessions,endAll,partner,activityCue,startActivity,endActivity,failedActivity,reconcile,progress,interruption,endsActivity} from './interactions.js';
 import {zones,invitation,matchRoom} from './rooms.js';
 import {chance} from './hearing.js';
 import {walkable,pathTo,route,roomPath,swapStep,interactionPath} from './navigation.js';
@@ -44,7 +44,18 @@ export function perform(s,a,plan,budget=range(a),c){
 }
 function executePlan(s,a,plan,budget,c){
   if(!plan||!range(a))return false;
-  if(plan.action==='end')return endActivity(s,a);
+  if(plan.action==='end'){
+    const pair=plan.activityKey?sessions(s,a).find(q=>q.key===plan.activityKey):session(s,a);
+    if(plan.activityKey&&!pair)return false;
+    return endActivity(s,a,undefined,pair);
+  }
+  if(plan.action==='self'||plan.action==='interact'&&plan.definition?.self){
+    const def=plan.definition||namedAction(s,plan.label);
+    if(!def)return false;
+    const done=startActivity(s,a,null,def.name,{...def,self:true});
+    if(done&&def.name==='Brushing Teeth')satisfy(a,c,'wash');
+    return done;
+  }
   const resuming=plan===a.plan;
   a.plan=null;
   const b=local(s).find(p=>p.id===plan.target && p!==a);
@@ -58,10 +69,6 @@ function executePlan(s,a,plan,budget,c){
     const definition=resuming&&plan.definition?plan.definition:
       rememberAction(s,plan.definition||namedAction(s,plan.label)||temporaryAction(plan.label));
     plan={...plan,definition:cleanAction(definition),label:definition.name};
-  }
-  if(action==='interact'&&session(s,a)){
-    if(partner(s,a)===b&&session(s,a).name===plan.label)return true;
-    return false;
   }
   if(action==='stand'){a.lying=false;a.seated=false;act('stands up.');return true}
   if(action==='toggle'&&distance(a,plan)===1&&toggleDoor(s,plan)){
@@ -170,7 +177,7 @@ export function travel(s,node,edge=false){
     }
   }
   if(!dest)return false;
-  if(session(s,a)||a.plan?.action==='interact')endActivity(s,a,'left the region');
+  endAll(s,a,'left the region');
   Object.assign(a,dest,{node,plan:null,seated:false,lying:false,task:null});s.node=node;
   record(s,null,(a.id===mainId(s)?'You arrive at ':identity(s,a)+' arrives at ')+nodes(s)[node].name+'.');return true;
 }
@@ -184,7 +191,7 @@ export function address(s,message,id){
   const named=cast.find(a=>a.id===id)||cast.find(a=>fold(message).includes(fold(identity(s,a))));
   if(named)return named;
   const p=playerOf(s);
-  if(session(s,p))return partner(s,p);
+  if(partner(s,p))return partner(s,p);
   if(interruption(message)){
     const directed=cast.find(a=>a.task?.requestedBy===p.id||s.pending[a.id]?.from===p.id);
     if(directed)return directed;
@@ -195,6 +202,7 @@ function narratedPlan(s,text,target,infer){
   const t=fold(text);
   if((session(s,playerOf(s))||playerOf(s).plan?.action==='interact')&&endsActivity(text))return {action:'end'};
   const definition=activityCue(text,s);
+  if(definition?.self)return {action:'self',definition,label:definition.name};
   if(definition&&target){
     if(infer&&!namedAction(s,definition.name))return null;
     return {action:'interact',target:target.id,label:definition.name,definition};
@@ -246,7 +254,7 @@ export function act(s,input,c){
     const previous=p.plan;
     const ok=perform(s,p,move,remaining(p),c);
     if(!ok&&!p.plan&&move.action!=='interact')p.plan=previous;
-    if(ok&&input.action!=='continue')p.task=null;
+    if(ok&&input.action!=='continue'&&move.action!=='self')p.task=null;
     if(ok)done=true;
     return ok;
   }
@@ -276,7 +284,7 @@ export function act(s,input,c){
 export function teleport(s,id,x,y){
   const a=s.people[id],obj=tile(s,x,y)?.obj;
   if(!a||!Number.isInteger(x)||!Number.isInteger(y)||!walkable(s,x,y,a)||obj==='door'||occupant(s,x,y))return false;
-  if(session(s,a))endActivity(s,a,'teleported');
+  endAll(s,a,'teleported');
   cancelRoute(s,a);
   Object.assign(a,{x,y,node:s.node,seated:seats.includes(obj),lying:obj==='bed'});
   for(const b of Object.values(s.people))if(b.plan?.target===a.id&&b.node!==a.node)cancelRoute(s,b);
@@ -293,7 +301,7 @@ export function removeActor(s,id){
   const a=s.people[id];
   if(!a||a===playerOf(s))return false;
   if(s.mainCharacter===id)delete s.mainCharacter;
-  if(session(s,a))endActivity(s,a,'left the world');
+  endAll(s,a,'left the world');
   for(const entry of s.log)if(entry.from===id)entry.name=a.name;
   s.order=s.order.filter(k=>k!==id);delete s.people[id];delete s.pending[id];
   for(const b of Object.values(s.people)){
@@ -508,6 +516,8 @@ export async function advance(s,input={},model,director,report){
     }else if(d.action==='visit'&&d.object){
       beginTask(s,a,{object:d.object,x:d.x,y:d.y,goal:d.goal||'Go to the '+objects[d.object].toLowerCase(),nextGoal:d.nextGoal});
       applied=pursue(s,a,t,c);
+    }else if(d.action==='self'){
+      applied=perform(s,a,d,remaining(a),c);
     }else if(d.action==='wait'){
       if(a.plan)applied=pursue(s,a,t,c);
     }else{

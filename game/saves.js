@@ -96,6 +96,7 @@ export function upgrade(s){
     s.world='inn';s.notes='';s.version=2;
   }
   s.catalog.actions??=initialActions();
+  s.catalog.actions.brushTeeth??=initialActions().brushTeeth;
   const names=new Set(Object.values(s.catalog.clothes).map(o=>o.name.toLowerCase()));
   for(const [id,o] of Object.entries(extraClothes()))if(!names.has(o.name.toLowerCase()))s.catalog.clothes[id]??=o;
   s.tags??=[];s.pending??={};

@@ -12,7 +12,7 @@ import {visibleSlot} from './appearance.js';
 import {Archive,originals} from './archive.js';
 import {menuContents} from './menu.js';
 import {durations,rangeLabels,namedAction,saveAction} from './actions.js';
-import {activityState,endActivity,reconcile} from './interactions.js';
+import {sessions,activityState,endActivity,reconcile} from './interactions.js';
 import {generateDefinition,generateCharacter} from './definitions.js';
 import {rules,compactRules} from './prompt.js';
 import {parameters,replyStyles,optionsFrom,prepare,sceneTemplate} from './generation.js';
@@ -154,14 +154,14 @@ function render(){
   const visible=activity&&['active','approaching'].includes(activity.status);
   hud.hidden=!visible||building;
   const focus=visible&&activity.status==='active'?[scope,p.id,activity.with].join(':'):'';
-  if(focus&&focus!==focusedActivity)view.framePair(p,state.people[activity.with]);
+  if(focus&&activity.with!=='self'&&focus!==focusedActivity)view.framePair(p,state.people[activity.with]);
   focusedActivity=focus;
   if(visible){
     const count=activity.turns;
     const info=count?count+' turn'+(count===1?'':'s'):'Approaching';
-    const other=state.people[activity.with];
-    hud.innerHTML='<div><strong>'+esc(activity.name)+'</strong><small>'+esc(other?.name)+' · '+info+'</small></div>'+
-      btn('endActivity',icon('Square',13)+(count?' End':' Cancel'),'','End action');
+    const other=state.people[activity.with],countActive=sessions(state,p).length;
+    hud.innerHTML='<div><strong>'+esc(activity.name)+'</strong><small>'+esc(other?.name||'Self')+' · '+info+'</small></div>'+
+      btn(countActive>1?'ongoing':'endActivity',countActive>1?countActive+' active':icon('Square',13)+(count?' End':' Cancel'),'','Manage actions');
     hud.querySelector('button').disabled=busy;
   }
   $('#turn').innerHTML='<strong>Turn '+state.turn+'</strong><small>'+icon(['Night','Evening'].includes(now.period)?'Moon':'Sun',14)+now.time+'</small>';
@@ -338,6 +338,7 @@ function showMenu(id=selected){
 function enter(data,design=false,hideMenu=true){
   traces.length=0;
   state=data.state;slot=data.slot;
+  state.options.clothing=localStorage.getItem('vtavern:clothing')||'light';
   state.options.rp=design?'omniscient':localStorage.getItem('vtavern:rp')||state.options.rp||'omniscient';
   for(const e of state.log)if(e.from&&!e.audience)e.audience=state.order.filter(id=>id===state.controlled||state.people[id].memory.some(m=>m.id===e.id));
   $('#toast').hidden=true;
@@ -618,7 +619,7 @@ function wireGeneration(f){
       const fields=Object.fromEntries(new FormData($('#panel form')));
       const c={director:studio.collect(),provider:fields.provider,model:fields.model.trim(),effort:fields.effort,capabilities:modelMetadata(fields,config),generation:generationFields(f,fields)};
       const a=state.people[fields.previewActor],interval=Number(fields.interval);
-      const preview={...state,options:{...state.options,...visionOptions(fields)}};
+      const preview={...state,options:{...state.options,clothing:fields.clothingLore,...visionOptions(fields)}};
       const scene=perception(preview,a,!!state.pending[a.id],interval>0&&(state.rounds[state.node]+1)%interval===0,c.director);
       show(a.name+' · Preview',prepare(c,rules,scene,true));
     }catch(err){estimate.textContent=err.message}
@@ -663,6 +664,8 @@ function settingsDialog(){
   const o=state.options;
   form('Settings','Settings','<div id="general">'+
     row(select('AI system','engineVersion',[[1,'V1 · Classic'],[2,'V2 · Director']],director.version))+
+    row(select('Clothing lore','clothingLore',[['light','Light · outer to inner'],['full','Full · slots and descriptions']],o.clothing))+
+    sub('Light uses * for a visible inner layer. Mark it in Outfit when equipping. Hidden layers are private.')+
     row(select('RP mode','rp',[['omniscient','Omniscient'],['live','Live'],['god','God']],editing?localStorage.getItem('vtavern:rp')||'omniscient':o.rp))+
     sub('Omniscient shows the reader every scene and thought. Live follows the controlled character’s senses and hides other minds. God also grants the controlled character full story knowledge. NPCs keep their own senses.')+
     '<div id="vShortcut">'+row(btn('settingsTab:director','Customize V2','primary'))+'</div>'+
@@ -693,6 +696,8 @@ function settingsDialog(){
       const limits=modelProfile({...d,capabilities});
       if(generation.maxTokens&&Math.min(generation.maxTokens,limits.outputCap)>=Math.min(generation.context??limits.values.context,limits.contextCap))throw Error('Max output must be smaller than Max context.');
       localStorage.setItem('vtavern:rp',d.rp);
+      localStorage.setItem('vtavern:clothing',d.clothingLore);
+      o.clothing=d.clothingLore;
       if(!editing)o.rp=d.rp;
       if(d.rp==='live'){traces.length=0;lastRequests.clear()}
       const priorVersion=director.version;
@@ -857,6 +862,12 @@ function handle(action){
     case 'brush':tagging=false;brush=id;
       for(const el of document.querySelectorAll('#buildbar button'))el.classList.toggle('active',el.dataset.do===action);
       return;
+    case 'ongoing':return ongoing();
+    case 'stopOne':{
+      const pair=sessions(state,player())[+id];
+      if(pair&&endActivity(state,player(),undefined,pair))commit('action');
+      return ongoing();
+    }
     case 'endActivity':if(endActivity(state,player()))commit('action');return;
     case 'end':return turn();
     case 'settings':return settingsDialog();
@@ -999,7 +1010,7 @@ function profile(id,tab=0){
   if(tab===0){
     const current=activityState(state,a);
     const summary=current?'<hr><h3>'+esc(current.name)+' · '+esc(current.status)+'</h3>'+
-      sub(esc(state.people[current.with]?.name||'Former partner')+' · '+current.turns+' turn'+(current.turns===1?'':'s')+
+      sub(esc(current.with==='self'?'Self':state.people[current.with]?.name||'Former partner')+' · '+current.turns+' turn'+(current.turns===1?'':'s')+
         (current.reason?' · '+esc(current.reason):'')):'';
     html=row(face(a)+'<div class="grow"><strong>'+esc(identity(state,a))+(mainId(state)===id?' · Main':'')+(a.lying?' · Lying down':'')+'</strong><br><small>'+esc(locationName(state,a))+' · '+a.x+', '+a.y+' · '+remaining(a)+' AP</small></div>'+
       (!editing&&a.node===state.node&&a!==player()?btn('talk:'+id,icon('MessageCircle',16)+' Talk','primary'):''))+summary+
@@ -1009,6 +1020,7 @@ function profile(id,tab=0){
       '<hr>'+heading('profile','Identity',btn('edit:'+id+':profile',icon('Pencil',15),'','Edit'))+
       sub('Age '+(a.age||'—')+' &nbsp; · &nbsp; Height '+(a.height||'—')+' cm &nbsp; · &nbsp; Weight '+(a.weight||'—')+' kg')+
       '<hr>'+group('perks')+'<hr>'+group('effects');
+    if(a===player()&&!editing)html+=row(btn('personActions:'+id,'Self actions')+btn('ongoing','Active actions · '+sessions(state,a).length));
     if(a!==player())html+='<hr>'+row(btn('control:'+id,icon('UserRound',16)+(editing?' Start as':' Control'))+
       (!editing&&a.node===state.node?btn('walk:'+a.x+':'+a.y,'Move here / swap')+btn('personActions:'+id,icon('Hand',16)+' Actions'):'')+
       btn('deleteActor:'+id,icon('Trash2',15)+' Remove','danger'));
@@ -1122,9 +1134,12 @@ function editEntry(id,kind,which){
   form(gear?slots[which]:catalogs[kind],'Pencil',row(select('Item','item',pairs,current))+'<div id="hint"></div>'+
     (perk?row(select('Mode','mode',modes.map(m=>[m,m]),old?.mode)+select('Tier','tier',tiers.map((t,i)=>[i+1,t]),old?.tier))+
       sub('Active means accepted. Hidden means unconscious. Resisted means consciously opposed.'):
-      gear?'':row(field('Remaining turns','left',old?.left||1,'number')))+
+      gear?row(check('Visible even under another layer (*)','exposed',!!current&&a.exposed?.[which]===current)):row(field('Remaining turns','left',old?.left||1,'number')))+
     (current?row(btn('remove:'+id+':'+kind+':'+which,'Remove','danger')):''),d=>{
-      if(gear)a.gear[which]=d.item;
+      if(gear){
+        a.gear[which]=d.item;a.exposed??={};
+        if(d.exposed)a.exposed[which]=d.item;else delete a.exposed[which];
+      }
       else if(perk){
         const val={id:d.item,mode:d.mode,tier:defs[d.item].levels.length?+d.tier:1};
         if(old)Object.assign(old,val);else a.perks.push(val);
@@ -1139,7 +1154,7 @@ function editEntry(id,kind,which){
   item.onchange=()=>{
     const def=defs[item.value];
     if(gear){
-      const visible=visibleSlot(a,which);
+      const visible=$('[name=exposed]').checked||visibleSlot({...a,exposed:{}},which);
       $('#hint').innerHTML='<div class="clothingDetail"><img alt="" src="'+itemSprite(which,item.value,def)+'">'+
         '<div><strong>'+esc(def.name)+'</strong><small>'+esc(def.desc)+'</small><span>'+
         icon(visible?'Eye':'EyeOff',14)+(visible?'Visible to others':'Covered layer')+(item.value===current?' · Equipped':'')+'</span></div></div>';
@@ -1149,37 +1164,44 @@ function editEntry(id,kind,which){
     $('#hint').textContent=def.desc+(tier&&def.levels.length?'\n'+def.levels[tier.value-1]:'');
     if(!old&&kind==='effects')$('[name=left]').value=def.duration;
   };
+  if(gear)$('[name=exposed]').onchange=item.onchange;
   if(tier)tier.onchange=item.onchange;
   item.onchange();
 }
 function removeEntry(id,k,v){
   const a=state.people[id];
-  if(k==='clothes')delete a.gear[v];else a[k]=a[k].filter(e=>e.id!==v);
+  if(k==='clothes'){delete a.gear[v];if(a.exposed)delete a.exposed[v]}else a[k]=a[k].filter(e=>e.id!==v);
   commit();profile(id,k==='clothes'||state.catalog[k][v]?.body?2:0);
+}
+function ongoing(){
+  dialog('Active actions','Hand',list(sessions(state,player()).map((pair,i)=>{
+    const other=pair.ids.find(id=>id!==state.controlled);
+    return row('<span class="grow">'+esc(pair.name)+' · '+esc(state.people[other]?.name||'Self')+' · '+pair.turns+'</span>'+btn('stopOne:'+i,'End'));
+  }).join('')||sub('No ongoing actions.'))+row(btn('book:actions','Start another')));
 }
 function useAction(definition,who){
   if(!definition||editing)return;
   const candidates=shownCast().filter(b=>b!==player());
-  if(!candidates.length)return dialog('Action','Hand',sub('Add another character to this region first.'));
+  const solo=definition.self||who===state.controlled||!candidates.length;
   form(definition.name,'Hand',sub(esc(definition.desc))+
-    sub(durations[definition.duration]+' · '+rangeLabels[definition.range]+' tiles')+
-    row(select('Partner','partner',candidates.map(b=>[b.id,b.name+' · '+distance(b,player())+' tiles']),who||target.value))+
-    sub('Distance counts horizontal and vertical tiles. You will move into range if needed. Only movement spends AP.'),d=>{
+    sub(durations[definition.duration]+' · '+(solo?'Self':rangeLabels[definition.range]+' tiles'))+
+    row(select('Partner','partner',[...(!definition.self?candidates.map(b=>[b.id,b.name+' · '+distance(b,player())+' tiles']):[]),['self','Self']],solo?'self':who||target.value))+
+    sub('Self needs no partner. Shared actions move you into range if needed.'),d=>{
       panel.close();
-      turn({action:'interact',label:definition.name,definition,target:d.partner});
+      turn({action:d.partner==='self'?'self':'interact',label:definition.name,definition,target:d.partner});
     },'Perform action');
 }
 function personActions(id){
   const body=Object.entries(state.catalog.actions).map(([key,o])=>btn('useAction:'+key+':'+id,
-    '<div><strong>'+esc(o.name)+'</strong><small>'+durations[o.duration]+' · '+rangeLabels[o.range]+'</small></div>')).join('');
-  dialog('Actions with '+state.people[id].name,'Hand',list(body)+row(btn('book:actions','Action catalog')));
+    '<div><strong>'+esc(o.name)+'</strong><small>'+durations[o.duration]+' · '+(o.self?'Self':rangeLabels[o.range])+'</small></div>')).join('');
+  dialog(id===state.controlled?'Self actions':'Actions with '+state.people[id].name,'Hand',list(body)+row(btn('book:actions','Action catalog')));
 }
 function discovered(){
   const choices=(state.discoveries||[]).map((o,i)=>[o,i]).filter(([o])=>!namedAction(state,o.name));
   if(!choices.length)return '';
   return '<h3>Discovered · Not saved</h3>'+sub('Try these in this game, or open a draft to edit and save it.')+
     list(choices.map(([o,i])=>'<div class="actionRow">'+btn('draftAction:'+i,
-      '<div><strong>'+esc(o.name)+'</strong><small>'+durations[o.duration]+' · '+rangeLabels[o.range]+' · Review</small></div>')+
+      '<div><strong>'+esc(o.name)+'</strong><small>'+durations[o.duration]+' · '+(o.self?'Self':rangeLabels[o.range])+' · Review</small></div>')+
       btn('tryAction:'+i,'Use')+'</div>').join(''));
 }
 function draftAction(i){
@@ -1227,8 +1249,8 @@ function catalog(kind='perks'){
     const matches=Object.entries(defs).filter(([,o])=>fold(o.name+' '+o.desc+' '+(o.aliases||'')).includes(fold(search.value)));
     if(kind==='actions'){
       $('#results').innerHTML=matches.map(([id,o])=>'<div class="actionRow">'+btn('editdef:actions:'+id,
-        '<div class="grow"><strong style="color:'+esc(o.color)+'">'+esc(o.name)+scopeTag(o)+'</strong><small>'+durations[o.duration]+' · '+rangeLabels[o.range]+
-        ' tiles</small><small>'+esc(o.desc)+'</small></div>'+icon('Pencil',15))+
+        '<div class="grow"><strong style="color:'+esc(o.color)+'">'+esc(o.name)+scopeTag(o)+'</strong><small>'+durations[o.duration]+' · '+(o.self?'Self':rangeLabels[o.range])+
+        (o.self?'':' tiles')+'</small><small>'+esc(o.desc)+'</small></div>'+icon('Pencil',15))+
         (editing?'':btn('useAction:'+id,'Use'))+'</div>').join('')||sub('No matches.');
       return;
     }
@@ -1269,7 +1291,7 @@ function editDefinition(kind,id,draft,brief,source){
     row(area('Description','desc',o.desc,3))+sharing+(perk?row(check('Physical trait','body',o.body)+check('Tiered','leveled',o.levels?.length))+
       '<div id="levels" class="list">'+tiers.map((t,i)=>field('Tier '+t,'l'+i,o.levels?.[i],'text',180)).join('')+'</div>':
       kind==='actions'?row(select('Duration','duration',Object.entries(durations),o.duration)+
-        select('Range in tiles','range',Object.entries(rangeLabels),o.range))+row(field('Chat triggers · comma separated','aliases',o.aliases,'text',240))+
+        select('Range in tiles','range',Object.entries(rangeLabels),o.range))+row(check('Self · no partner','self',o.self))+row(field('Chat triggers · comma separated','aliases',o.aliases,'text',240))+
         (!editing&&!id?row(check('Also add to future games in this world','future',false)):''):
       kind==='effects'?row(field('Default turns','duration',o.duration,'number')):
       row(select('Clothing slot','slot',Object.entries(slots),o.slot))),d=>{
@@ -1280,7 +1302,7 @@ function editDefinition(kind,id,draft,brief,source){
         def.body=!!d.body;def.levels=d.leveled?tiers.map((_,i)=>d['l'+i].trim()):[];
         if(def.levels.some(v=>!v))throw Error('Describe each tier.');
       }else if(kind==='actions'){
-        const entry={...def,duration:d.duration,range:d.range,aliases:d.aliases};
+        const entry={...def,self:!!d.self,duration:d.duration,range:d.range,aliases:d.aliases};
         const staging={catalog:{actions:{...defs}},discoveries:state.discoveries};
         saveAction(staging,key,entry,source);
         if(d.future&&!d.global&&!editing&&!id){

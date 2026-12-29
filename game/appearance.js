@@ -2,6 +2,7 @@
 // Each layer covers only the slots underneath it.
 export function visibleSlot(a,slot){
   const g=a.gear;
+  if(a.exposed?.[slot]===g[slot]&&g[slot])return true;
   if(slot==='body')return !g.coat;
   if(slot==='vest')return !g.body&&!g.coat;
   if(slot==='lining')return !g.legs;
@@ -33,4 +34,27 @@ export function socialCues([friendship,trust,respect,attraction,fear,resentment,
   if(familiarity>=70)cues.push('familiar ease, use real shared memories');
   else if(familiarity<25)cues.push('little shared history');
   return cues.join(' / ')||undefined;
+}
+
+// Entries are built from equipped definitions each request, never from the
+// scene transcript. Covered slots are absent from another person's entry.
+const layers={Top:['coat','body','vest'],Bottom:['legs','lining','underwear'],Head:['head'],Neck:['neck'],Hands:['hands'],Waist:['belt'],Feet:['feet'],Accessory:['ring']};
+export function clothingLore(s,a,own=false){
+  const full=s.options.clothing==='full';
+  const rows=[];
+  for(const [group,slots] of Object.entries(layers)){
+    const items=[];
+    let outside=false;
+    for(const slot of slots){
+      const item=s.catalog.clothes[a.gear[slot]];
+      if(!item)continue;
+      const visible=visibleSlot(a,slot);
+      if(visible||own)items.push(full?
+        slot+' · '+item.name+' ('+(visible?'visible':'covered')+') '+item.desc.slice(0,140):
+        item.name+(visible&&outside?'*':''));
+      outside=true;
+    }
+    if(items.length)rows.push('## '+group+': '+items.join(' > '));
+  }
+  return '# '+a.name+' Clothing\n'+(rows.join('\n')||'No known visible garments.');
 }

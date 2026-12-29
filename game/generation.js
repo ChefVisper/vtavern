@@ -141,6 +141,8 @@ export function prepare(c,system,data,roleplay=false){
   if(roleplay&&data?.self&&(!v2||v2.on.style))data={...data,replyStyle:replyStyles[opts.replyStyle||'detailed']};
   const compiled=v2&&compose(v2,data);
   if(compiled)system=compiled.system;
+  if(roleplay&&typeof data.self?.outfit==='string')system+='\nClothing lore overrides prose and old observations. Read each row outer to inner. In short rows only the first item and * items are visible. Full rows explicitly mark visibility. Never invent garments, show covered layers or infer clothing from voice.';
+  if(roleplay&&data.narration)system+='\nUse action self with actionId for solo activities. Concurrent activities persist independently. To end one send action end with activityKey from activeActions.';
   if(roleplay&&data.narration)system+='\nFollow narration.subject in beat and after. Only the pinned main character is you, even if someone else is controlled. Keep private mental states in thought alone. Never describe unobservable motives in beat, say or after.';
   const {input,tokens,trimmed,view}=fit(system,template,data,Math.min(limit-output,v2?.input??Infinity),compiled?.render,v2);
   const prompt=system+'\nScene data\n'+input+'\nJSON response\n';

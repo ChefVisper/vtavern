@@ -4,14 +4,14 @@ import {proposal,sceneV2} from './life.js';
 import {sees,seesFace,sightField,visionSettings} from './vision.js';
 import {bearings,clock,direction,identity,mainId,sideOf} from './scene.js';
 import {matchAction,namedAction,temporaryAction} from './actions.js';
-import {activityState,actionName,interruption} from './interactions.js';
+import {activityList,activityState,actionName,interruption} from './interactions.js';
 import {local,SIZE,tile,relation,dimensions,locationName,distance} from './world.js';
 import {zones,invitation} from './rooms.js';
 import {range,addEffect} from './engine.js';
 import {objectActions} from './objects.js';
 import {rules} from './prompt.js';
 import {recall,modelReply} from './roleplay.js';
-import {outfit,socialCues} from './appearance.js';
+import {outfit,socialCues,clothingLore} from './appearance.js';
 import {request} from './providers.js';
 export {defaults,endpoint} from './providers.js';
 
@@ -105,7 +105,7 @@ export function perception(s,a,asked,check,director){
     self:card(s,a),place:locationName(s,a),rooms:rooms.map(r=>r.name),
     roomGuide:rooms.map(({name,description})=>({name,description})),
     controlled:s.controlled,pace:s.options.pace,tone:s.options.tone,request,possibleDestination:request?.directive?request.room:request&&invitation(s,request.speech||request.actions)?.name,
-    actionCatalog:catalog.map(([id,{name,desc,duration,range}])=>({id,name,desc,duration,range})),
+    actionCatalog:catalog.map(([id,{name,desc,duration,range,self}])=>({id,name,desc,duration,range,self})),
     currentAction:s.activities?.find(pair=>pair.ids.includes(a.id))?.definition,
     activity:active,latestInstruction:request?.directive||interruption(request?.speech||''),
     commitment:a.task,route:a.plan,variation:s.retry,direction:short(s.direction,800),
@@ -114,6 +114,11 @@ export function perception(s,a,asked,check,director){
     directlyAddressed:direct,nearby,objects:seen,history:c&&!c.on.history?[]:a.memory.slice(c?-32:-12).map(({id,pov,...e})=>({...e,previousPOV:pov&&pov!==mainId(s)?pov:undefined,
       name:s.people[e.from]?identity(s,s.people[e.from]):e.name,text:short(e.text,1300)})),
     allowedEffects:check&&!a.locked.effects?Object.entries(s.catalog.effects).map(([id,v])=>[id,v.desc]):[]};
+  if(!c||c.on.activity)view.activeActions=activityList(s,a);
+  if(s.options.clothing&&(!c||c.on.identity)){
+    view.self.outfit=clothingLore(s,a,true);
+    for(const b of view.nearby)b.clothing=clothingLore(s,s.people[b.id]);
+  }
   if(s.options.rp)view.narration=narrator(s,a);
   if(s.options.rp==='god'&&s.controlled===a.id)view.godKnowledge=godKnowledge(s,a);
   if(continueScene){
@@ -138,7 +143,7 @@ export async function choose(config,s,a,asked,check,signal){
     return known.find(b=>b.id.toLowerCase()===name)?.id||(hits.length===1?hits[0].id:'');
   };
   const cmd=short(v.action,32).toLowerCase();
-  const allowed=['wait','face','approach','away','hug','sit','stand','eat','exit','visit','use','cancel','interact','end'];
+  const allowed=['self','wait','face','approach','away','hug','sit','stand','eat','exit','visit','use','cancel','interact','end'];
   if(c?.on.inventory)allowed.push('give','consume');
   const action=allowed.includes(cmd)?cmd:'wait';
   const target=resolve(v.target||view.request?.from||view.activity?.with);
@@ -164,6 +169,15 @@ export async function choose(config,s,a,asked,check,signal){
   const source=target?s.people[target]:null;
   const localVoice=source?.node===a.node&&view.voices.includes(target);
   const hold=()=>({...plan,action:'wait',...(c?{rejection:'Unavailable '+action+' target, verb or activity'}:{})});
+  const selected=view.actionCatalog.find(o=>o.id===v.actionId);
+  if(action==='self'||action==='interact'&&selected?.self){
+    if(!selected)return hold();
+    return {...plan,action:'self',target:'',label:selected.name,definition:{...s.catalog.actions[selected.id],self:true}};
+  }
+  if(action==='end'&&v.activityKey){
+    if(!view.activeActions?.some(o=>o.key===v.activityKey))return hold();
+    plan.activityKey=v.activityKey;
+  }
   if(action==='face'&&!plan.facing){
     if(!source||source.node!==a.node)return hold();
     plan.facing=direction(a,source);
@@ -176,7 +190,6 @@ export async function choose(config,s,a,asked,check,signal){
     return hold();
   }
   if(action==='interact'){
-    if(view.activity?.status==='active'&&view.activity.with!==target)return hold();
     const entry=view.actionCatalog.find(o=>o.id===v.actionId);
     if(v.actionId&&!entry)return hold();
     const label=entry?.name||actionName(v.label);

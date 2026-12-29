@@ -799,7 +799,7 @@ test('a matching custom action stays in a small model context with a large catal
   const reduced=prepare({provider:'openrouter',generation:{systemPrompt:'Respond in JSON.',context:2200,maxTokens:350}},'',scene,true);
   assert.ok(reduced.trimmed);
   assert.equal(reduced.view.actionCatalog[0].name,'Custom 99');
-  assert.equal(scene.actionCatalog.length,108);
+  assert.equal(scene.actionCatalog.length,109);
   assert.ok(reduced.tokens+reduced.output<=reduced.limit);
 });
 import {modelReply} from '../game/roleplay.js';

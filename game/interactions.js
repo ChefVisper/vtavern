@@ -6,7 +6,11 @@ import {normalize} from './rooms.js';
 
 // Sessions belong to a pair, independent of which character is controlled.
 // A session stays live only inside its action's distance band.
-export const session=(s,a)=>s.activities?.find(pair=>pair.ids.includes(a.id));
+export const sessions=(s,a)=>(s.activities||[]).filter(pair=>pair.ids.includes(a.id));
+export const session=(s,a)=>s.activities?.find(pair=>pair.ids.length===2&&pair.ids.includes(a.id))||s.activities?.find(pair=>pair.ids.includes(a.id));
+export function activityList(s,a){
+  return sessions(s,a).map(pair=>({key:pair.key,name:pair.name,with:partner(s,a,pair)?.id||'self',turns:pair.turns}));
+}
 export const partner=(s,a,pair=session(s,a))=>s.people[pair?.ids.find(id=>id!==a.id)];
 export function inReach(s,a,b,range='close'){
   if(!a||!b||a.node!==b.node)return false;
@@ -56,7 +60,7 @@ export function endsActivity(text){
 }
 export function activityState(s,a){
   const pair=session(s,a);
-  if(pair)return {status:'active',name:pair.name,with:partner(s,a,pair).id,turns:pair.turns};
+  if(pair)return {status:'active',name:pair.name,with:partner(s,a,pair)?.id||'self',turns:pair.turns};
   if(a.plan?.action==='interact')return {status:'approaching',name:a.plan.label,with:a.plan.target,turns:0};
   if(a.lastActivity?.turn>=s.turn-1)return a.lastActivity;
 }
@@ -69,28 +73,35 @@ export function startActivity(s,a,b,label,definition){
   const name=actionName(label);
   if(!name)return false;
   const def=definition||namedAction(s,name)||temporaryAction(name);
-  if(!inReach(s,a,b,def.range))return failedActivity(s,a,name,b,'out of reach');
-  if(asleep(a)||asleep(b))return failedActivity(s,a,name,b,'someone is asleep');
-  const current=session(s,a);
-  if(current&&partner(s,a)===b&&current.name===name)return true;
-  if(current||session(s,b))return failedActivity(s,a,name,b,'already busy');
+  const solo=!!def.self;
+  if(solo)b=null;
+  if(!solo&&!inReach(s,a,b,def.range))return failedActivity(s,a,name,b,'out of reach');
+  if(asleep(a)||b&&asleep(b))return failedActivity(s,a,name,b,'someone is asleep');
+  const actors=b?[a,b]:[a],ids=actors.map(x=>x.id);
+  if(sessions(s,a).some(q=>q.name===name&&q.ids.length===ids.length&&ids.every(id=>q.ids.includes(id))))return true;
+  const suffix=b?' with '+(b.id===mainId(s)?'you':identity(s,b)):'';
   if(def.duration==='instant'){
-    for(const actor of [a,b])actor.lastActivity={status:'completed',name,with:actor===a?b.id:a.id,turns:1,turn:s.turn,range:def.range};
-    record(s,a,(a.id===mainId(s)?'complete ':'completes ')+name+' with '+(b.id===mainId(s)?'you':identity(s,b))+'.','act',b.id);
+    for(const actor of actors)actor.lastActivity={status:'completed',name,with:actor===a?b?.id||'self':a.id,turns:1,turn:s.turn,range:def.range};
+    record(s,a,(a.id===mainId(s)?'complete ':'completes ')+name+suffix+'.','act',b?.id);
     return true;
   }
-  const pair={ids:[a.id,b.id],name,turns:1,started:s.turn,definition:{...def}};
+  const pair={ids,key:crypto.randomUUID(),name,turns:1,started:s.turn,definition:{...def}};
   (s.activities??=[]).push(pair);
-  for(const actor of [a,b]){
-    if(actor.task)actor.goal=actor.task.previousGoal||'';
-    actor.plan=null;actor.task=null;
+  for(const actor of actors){
+    if(!solo){
+      if(actor.task)actor.goal=actor.task.previousGoal||'';
+      actor.plan=null;actor.task=null;
+    }
     delete actor.lastActivity;
   }
-  record(s,a,(a.id===mainId(s)?'start ':'starts ')+name+' with '+(b.id===mainId(s)?'you':identity(s,b))+'.','act',b.id);
+  record(s,a,(a.id===mainId(s)?'start ':'starts ')+name+suffix+'.','act',b?.id);
   return true;
 }
-export function endActivity(s,a,reason='ended by participant'){
-  const pair=session(s,a);
+export function endAll(s,a,reason){
+  for(const pair of sessions(s,a))endActivity(s,a,reason,pair);
+}
+export function endActivity(s,a,reason='ended by participant',pair=session(s,a)){
+  if(pair&&!pair.ids.includes(a.id))return false;
   if(!pair){
     if(a.plan?.action!=='interact')return false;
     const {label,target}=a.plan;
@@ -111,8 +122,8 @@ export function endActivity(s,a,reason='ended by participant'){
 export function reconcile(s){
   for(const pair of s.activities||[]){
     const [a,b]=pair.ids.map(id=>s.people[id]);
-    if(!inReach(s,a,b,pair.definition?.range))endActivity(s,a||b,'moved apart');
-    else if(asleep(a)||asleep(b))endActivity(s,a,'fell asleep');
+    if(!a||pair.ids.length>1&&!inReach(s,a,b,pair.definition?.range))endActivity(s,a||b,'moved apart',pair);
+    else if(asleep(a)||b&&asleep(b))endActivity(s,a,'fell asleep',pair);
   }
 }
 export function progress(s){

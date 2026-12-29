@@ -140,7 +140,7 @@ export function sceneV2(s,a,c,v){
   if(on.thoughts)v.previousThought=life.thoughts?.findLast(t=>t.enabled!==false)?.text;
   // Do not pay for empty descriptions or the whole catalog on every turn.
   v.actionCatalog=v.actionCatalog.slice(0,12);
-  if(!v.request&&!v.activity&&!v.nearby.length)v.actionCatalog=[];
+  if(!v.request&&!v.activity&&!v.nearby.length)v.actionCatalog=v.actionCatalog.filter(o=>o.self);
   if(v.nearby.length>8){
     const focus=new Set([v.request?.from,v.activity?.with,v.controlled]);
     v.nearby.sort((a,b)=>Number(focus.has(b.id))-Number(focus.has(a.id))||a.distance-b.distance);

@@ -6,7 +6,7 @@ export const rangeLabels={close:'Close · 0–3',medium:'Medium · 4–6',far:'F
 const fold=value=>String(value).toLocaleLowerCase('tr').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replaceAll('ı','i').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 export const actionName=value=>typeof value==='string'?value.replace(/[<>{}*"\x00-\x1f]/g,' ').trim().split(/\s+/).slice(0,8).join(' ').slice(0,44).trim():'';
 export function initialActions(){
-  const actions={};
+  const actions={brushTeeth:{name:'Brushing Teeth',self:true,duration:'continuous',range:'close',desc:'Brush your teeth and rinse.',aliases:'brush teeth, brush my teeth, dişlerimi fırçala',color:'#86dac6'}};
   for(const [id,name,duration,range,desc,aliases,color] of [
     ['handshake','Handshake','instant','close','Shake hands once in greeting or agreement.','shake hands, shake her hand, shake his hand, el sıkış, tokalaş','#8dccba'],
     ['thumb','Thumb Wrestling','continuous','close','Lock thumbs and try to pin the other thumb.','thumb wrestle, thumb war, parmak güreşi','#eac37d'],
@@ -26,7 +26,7 @@ export function cleanAction(o){
   if(!Object.hasOwn(durations,o.duration)||!Object.hasOwn(bands,o.range)||
     typeof o.duration!=='string'||typeof o.range!=='string')throw Error('Choose a valid duration and range.');
   const aliases=typeof o.aliases==='string'?o.aliases.trim().slice(0,240):'';
-  return {name,desc,aliases,duration:o.duration,range:o.range,
+  return {name,desc,aliases,...(o.self===true?{self:true}:{}),duration:o.duration,range:o.range,
     color:typeof o.color==='string'&&/^#[0-9a-f]{6}$/i.test(o.color)?o.color:'#eac37d'};
 }
 export function namedAction(s,name){
