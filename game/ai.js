@@ -23,7 +23,7 @@ function biography(s,a){
   return {id:a.id,name:identity(s,a),age:a.age,heightCm:a.height,weightKg:a.weight,
     description:short(a.raw,6000),personality:short(a.personality,1200),mannerisms:short(a.mannerisms,1200),exampleDialogue:short(a.example,1200)};
 }
-function card(s,a){
+function card(s,a,lore=false){
   const c=s.catalog;
   return {id:a.id,name:identity(s,a),age:a.age,height:a.height,weight:a.weight,mood:a.mood,facing:a.facing,lying:!!a.lying,
     goal:a.goal,motivation:a.motivation,characterDescription:biography(s,a),
@@ -32,17 +32,18 @@ function card(s,a){
       return {trait:def.name,meaning:def.desc,level:def.levels[p.tier-1],mode:p.mode};
     }),
     conditions:a.effects.map(e=>({meaning:c.effects[e.id].desc,remaining:e.left})),
-    outfit:outfit(s,a,true)};
+    outfit:lore?clothingLore(s,a,true):outfit(s,a,true)};
 }
 function feelings(s,a,id,c){
   const scores=relation(a,id);
-  const attitude=Object.fromEntries(dimensions.map((k,i)=>[k,scores[i]]));
+  const active=dimensions.map((key,i)=>c&&a.life?.disabled?.[key+':'+id]?undefined:scores[i]);
+  const attitude=Object.fromEntries(dimensions.flatMap((k,i)=>active[i]==null?[]:[[k,active[i]]]));
   if(c)for(const {d,value} of traitRows(s,a,'feelings',id))attitude[d.name]=value;
-  return {attitude,disposition:socialCues(scores)};
+  return {attitude,disposition:socialCues(active)};
 }
 export function perception(s,a,asked,check,director){
   const c=director?.version===2?director:null;
-  const see=!c||c.on.vision,hear=!c||c.on.hearing;
+  const see=!c||c.on.vision,hear=!c||c.on.hearing,lore=s.options.clothing&&(!c||c.on.identity);
   const visible=!see?[]:local(s).filter(b=>a!==b&&sees(s,a,b));
   const nearby=visible.map(b=>({
     id:b.id,name:identity(s,b),x:b.x,y:b.y,distance:distance(a,b),sitting:b.seated,lying:!!b.lying,
@@ -50,7 +51,7 @@ export function perception(s,a,asked,check,director){
     characterDescription:b.publicCard&&(!c||c.on.identity)?biography(s,b):undefined,
     ...(c&&!c.on.relations?{}:feelings(s,a,b.id,c)),
     visible:b.perks.filter(p=>s.catalog.perks[p.id].body).map(p=>s.catalog.perks[p.id].name),
-    clothing:outfit(s,b)
+    clothing:lore?clothingLore(s,b):outfit(s,b)
   }));
   const field=see?sightField(s,a):[],seen=[],vision=visionSettings(s);
   for(let index=0;index<field.length;index++){
@@ -106,7 +107,7 @@ export function perception(s,a,asked,check,director){
   const view={worldContext:s.worldContext||'',clock:clock(s),vision:vision.mode==='advanced'?vision:{mode:vision.mode},turnFocus,
     performance:recentTalk?'Your last contribution was speech. Change something physically before speaking again.':'Show a choice in action. Silence is fine.',
     perspective:{mainCharacter:pov.id,name:identity(s,pov),pronoun:'you',controlled:s.controlled},
-    self:card(s,a),place:locationName(s,a),rooms:rooms.map(r=>r.name),
+    self:card(s,a,lore),place:locationName(s,a),rooms:rooms.map(r=>r.name),
     roomGuide:rooms.map(({name,description})=>({name,description})),
     controlled:s.controlled,pace:s.options.pace,tone:s.options.tone,request,possibleDestination:request?.directive?request.room:request&&invitation(s,request.speech||request.actions)?.name,
     actionCatalog:catalog.map(([id,{name,desc,duration,range,self}])=>({id,name,desc,duration,range,self})),
@@ -119,10 +120,6 @@ export function perception(s,a,asked,check,director){
       name:s.people[e.from]?identity(s,s.people[e.from]):e.name,text:short(e.text,1300)})),
     allowedEffects:check&&!a.locked.effects?Object.entries(s.catalog.effects).map(([id,v])=>[id,v.desc]):[]};
   if(!c||c.on.activity)view.activeActions=activityList(s,a);
-  if(s.options.clothing&&(!c||c.on.identity)){
-    view.self.outfit=clothingLore(s,a,true);
-    for(const b of view.nearby)b.clothing=clothingLore(s,s.people[b.id]);
-  }
   if(s.options.allowControl&&nearby.some(b=>b.id===s.controlled))view.playerResponse=s.controlled;
   if(s.options.rp)view.narration=narrator(s,a);
   if(s.options.rp==='god'&&s.controlled===a.id)view.godKnowledge=godKnowledge(s,a);

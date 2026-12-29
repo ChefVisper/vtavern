@@ -165,8 +165,8 @@ const draft=kind=>text('idea_'+kind,'Idea for AI (optional)','',400)+'<button ty
 export function characterEditor(s,a,c,{form,finish,playing,config}){
   const hint=key=>c.on[key]?'':'<p>Disabled in V2 settings. Changes are stored for later.</p>';
   const life=a.life||{};
-  const dna=Object.entries(axes).map(([k,[low,high]])=>'<label class="vAxis">'+esc(k)+'<output>'+baseDNA(a,k)+'</output>'+
-    '<input data-key="dna_'+k+'" type="range" min="0" max="100" value="'+baseDNA(a,k)+'"><small>'+low+' ↔ '+high+'</small></label>').join('');
+  const dna=Object.entries(axes).map(([k,[low,high]])=>'<div class="vSlot"><label class="vAxis">'+esc(k)+'<output>'+baseDNA(a,k)+'</output>'+
+    '<input data-key="dna_'+k+'" type="range" min="0" max="100" value="'+baseDNA(a,k)+'"><small>'+low+' ↔ '+high+'</small></label>'+check('dnaOn_'+k,'Use in decisions',!life.disabled?.[k])+'</div>').join('');
   const pressures={hunger:'Seek food',thirst:'Find a drink',fatigue:'Rest or sleep',hygiene:'Wash up',loneliness:'Find company',boredom:'Seek stimulation',bladder:'Find a toilet',discomfort:'Sit or rest',stress:'Seek relief',privacy:'Find solitude'};
   const extras=kind=>traitRows(s,a,kind,undefined,true).map(({id,d,value,enabled})=>
     '<div class="vSlot">'+grid(input('value_'+id,d.name,Math.round(value))+check('on_'+id,'Enabled',enabled))+'<small>'+esc(meaning(d))+'</small></div>').join('');
@@ -219,6 +219,10 @@ export function characterEditor(s,a,c,{form,finish,playing,config}){
       a.life=life;life.schedule=schedule;
       life.intent={long:d.long,goal:d.goal,next:d.next,private:d.private,paused:d.paused};
       life.dna={...life.dna,...Object.fromEntries(Object.keys(axes).map(k=>[k,+d['dna_'+k]]))};
+      for(const k in axes){
+        if(d['dnaOn_'+k]){if(life.disabled)delete life.disabled[k]}
+        else (life.disabled??={})[k]=true;
+      }
       life.needs??={};
       for(const k in rates)if(Math.round(life.needs[k])!==d['need_'+k])life.needs[k]=d['need_'+k];
       for(const kind of ['needs','dna'])for(const {id,value,enabled} of traitRows(s,a,kind,undefined,true)){

@@ -1,5 +1,15 @@
 # vTavern geliştirme listesi
 
+## v0.10.0 · Karakterler, bakış açısı ve sohbet
+
+- [x] Omniscient, Live ve God modları. Ana karakteri sabitleyince kontrol başka karaktere geçse bile anlatımda aynı kişi “you” olarak kalır.
+- [x] Self seçeneği, aynı anda süren bağımsız aksiyonlar ve her aksiyonu ayrı bitirme. Self sürerken boş turda AI çağrısını koruma.
+- [x] Mind içinde özel ihtiyaç, DNA ve kişiye yönelik duygu tanımları. Elle düzenleme, AI taslağı ve cihazdaki diğer hikâyelerle tanım paylaşımı.
+- [x] Önem ve güven puanlarını hafıza seçimine katma. Uzun vadeli ilke ve kısa planı ayırma. Yeni anı, niyet ve özel düşünce taslakları. Düşünceleri düzenleme, gizleme ve silme.
+- [x] User olarak sahneye müdahale etme. Continue ile taslağı veya önceki mesajı genişletme. Normal turda oyuncu adına yanıtı ayrı bir seçenekle açma.
+- [x] Light ve Full kıyafet bilgisi, açıkta kalan iç katmanlar ve mesaj biçimlendirme.
+- [x] Changes panelinde gerçekleşen puan farkı, önceki değer, yeni değer ve sebep. Live modunda yalnızca kontrol edilen karakterin değişimlerini gösterme.
+
 ## v0.9.0 · V1 Classic ve V2 Director
 
 - [x] General → AI system ile eski kayıtları ve özel V1 promptunu koruyarak sürüm değiştir. V1 varsayılan olarak kalır.

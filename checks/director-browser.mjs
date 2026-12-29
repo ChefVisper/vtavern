@@ -54,6 +54,7 @@ try{
     }
     assert.deepEqual(speakers,Array(6).fill('alice'));
     await click('settings');await click('settingsTab:director');await open('AI Inspector');
+    await page.waitForSelector('#vTrace > p');
     const inspector=await page.textContent('#vTrace');
     assert.match(inspector,/123 in/);assert.match(inspector,/private test/);assert.doesNotMatch(inspector,/ignore me|fake-secret/);await noOverflow();
     await open('Performance & token budgets');

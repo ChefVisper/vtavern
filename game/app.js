@@ -1140,7 +1140,9 @@ function profile(id,tab=0){
       $('#bonds').innerHTML=dimensions.map((name,i)=>'<div class="meter"><span>'+name+'</span>'+
         '<input aria-label="'+name+'" type="range" min="0" max="100" value="'+values[i]+'">'+
         '<input aria-label="'+name+' value" type="number" min="0" max="100" value="'+values[i]+'"></div>').join('')+
-        (activeDirector()?traitRows(state,a,'feelings',other,true).map(({d,value,enabled})=>'<p><strong>'+esc(d.name)+' · '+value+(enabled?'':' · Off')+'</strong><br><small>'+esc(meaning(d))+'</small></p>').join('')+
+        (activeDirector()?'<details class="vFold"><summary>Which scores guide AI decisions?</summary><div>'+
+          dimensions.map(name=>check(name,'use'+name,!a.life?.disabled?.[name+':'+other])).join('')+'</div></details>'+
+          traitRows(state,a,'feelings',other,true).map(({d,value,enabled})=>'<p><strong>'+esc(d.name)+' · '+value+(enabled?'':' · Off')+'</strong><br><small>'+esc(meaning(d))+'</small></p>').join('')+
           row(btn('trait:'+id+':feelings:'+other,'Custom feelings'))+sub('0 = absent, 100 = intense. Friendship drives warmth, Trust encourages disclosure, Respect favors deference, Attraction draws interest, Fear encourages caution, Resentment drives resistance and Familiarity signals shared history. V2 sends scores for seen and heard people when Relationships is on.'):'')+
         row(check('Lock this relationship','bondLock',a.locked[key]))+
         sub('Changes save immediately. These values guide how this character speaks to and acts around the selected person. The reverse relationship is separate.');
@@ -1154,6 +1156,14 @@ function profile(id,tab=0){
         slider.oninput=update;
         num.oninput=()=>{if(num.value!==''){slider.value=num.value;update()}};
         num.onblur=update;
+      }
+      if(activeDirector())for(const name of dimensions){
+        $('[name=use'+name+']').onchange=e=>{
+          const key=name+':'+other,disabled=(a.life??={}).disabled??={};
+          if(e.target.checked)delete disabled[key];
+          else disabled[key]=true;
+          save();
+        };
       }
       $('[name=bondLock]').onchange=e=>{a.locked[key]=e.target.checked;save()};
     };sel.onchange();

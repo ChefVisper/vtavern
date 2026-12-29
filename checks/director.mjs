@@ -390,3 +390,16 @@ test('an ongoing solo action does not skip AI for an empty End Turn',async()=>{
   await advance(s,{target:'alice'},()=>{calls++;return wait()},c);
   assert.equal(calls,1);assert.equal(sessions(s,p).length,1);
 });
+
+test('disabled DNA axes and feelings remove both exact values and derived behavioral cues',async t=>{
+  const {s,alice}=setup(),c=options();
+  alice.relations.p=[90,90,60,0,0,0,50];
+  alice.life={dna:{curiosity:100},disabled:{curiosity:true,'Trust:p':true}};
+  const v=scene(s,c),other=v.nearby.find(o=>o.id==='p');
+  assert.ok(!Object.hasOwn(v.dna,'curiosity')&&!Object.hasOwn(other.attitude,'Trust'));
+  assert.doesNotMatch(JSON.stringify(v.personality),/Investigate mysteries/);
+  assert.doesNotMatch(other.disposition,/confide/);
+  mock(t,{action:'wait',relationship:{target:'p',delta:{Trust:5,Respect:1}}});
+  const plan=await model(c)(s,alice,true,true);
+  assert.deepEqual(plan.relationship.delta,{Respect:1});
+});

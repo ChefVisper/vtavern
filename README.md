@@ -1,4 +1,4 @@
-# vTavern 0.9.1
+# vTavern 0.10.0
 
 [Versioned roadmap and implementation notes in Turkish](TODO.md)
 
@@ -37,6 +37,39 @@ node server.mjs
 ## Switch between V1 and V2
 
 Select **Settings → General → AI system** and save. V1 Classic is the default and uses the existing Master Prompt, raw template and per-save response count. V2 Director has independent prompt blocks and scheduling. Switching back keeps your V2 data. The engine choice, profiles, provider and model parameters are device-wide. Character details, private records, activities and items belong to the current game or starting design. You can keep an existing save.
+
+## Play, write and see the scene
+
+**Settings → General → RP mode** changes what the reader can see. The default is **Omniscient**. **Make main character** pins the person called “you” in English narration, even when you control someone else. Dialogue can use ordinary pronouns.
+
+| Mode | Reader | Controlled character |
+| --- | --- | --- |
+| Omniscient | Recorded scenes and enabled V2 thoughts, with full character panels | Personal observations and knowledge |
+| Live | Witnessed dialogue and actions, own thoughts and changes, visible tiles and outfits | Same personal evidence |
+| God | Same unrestricted panels as Omniscient | Extra information about other characters and recent scenes when completing the character’s draft |
+
+God knowledge is temporary prompt context. Changing control does not copy private records into another person's memory. Other NPCs always draw from their own observations. Older saves cannot recover events that were never recorded. Live filters the game interface. The world editor and local save data still contain the world.
+
+- In the chat dropdown select **Play** for regular commands or **User · Alice** to write an event as Alice. Authored prose follows sight and hearing without moving the token or changing control. Use the usual game controls for physical moves.
+- Type a prefix such as `She suddenly...` and press **Continue**. Or open a message with the pencil and press **Continue**. Review, edit and send or save. Each press requests an AI draft. A draft can choose actions for your character just this once. To allow an additional player response during ordinary turns, enable **Let NPC replies also write my character’s response**. This is off by default. English prose safeguards cannot identify every possible phrasing.
+- Plain actions appear in gray italics, `*emphasis or sounds*` in white and quoted dialogue in the speaker's color.
+- Open your character and choose **Self actions**. Try **Brushing Teeth**, then add another activity. The active count opens individual end controls. Distinct activities have no fixed count limit. A shared activity still needs its distance and partner. The action picker also offers **Self**.
+- **Clothing lore** is rebuilt from equipped items with each scene request. **Light** lists layers from outside in. An asterisk marks an exposed inner garment. **Full** gives slots, visibility and descriptions. An observer gets only visible clothing. Mark a visible inner layer in the outfit editor.
+
+## V2 values and AI decisions
+
+In **Characters → Mind**, choose **Custom needs**, **Custom DNA** or **Custom feelings** for the selected relationship. Define a name, behavioral meaning, endpoints and starting score, or describe an idea and use **Draft with AI**. Review before saving. A **Global definition** shares its meaning and starting score across stories on this device. Current values and switches remain individual. Choose the entry again to edit it.
+
+| Value | Effect on the next decision |
+| --- | --- |
+| Needs | Every enabled pressure is sent, ranked highest first. 65 outranks 64. With an urgency threshold of 65 only the former qualifies for urgent local action. Similar scores may produce the same model choice. Built-in relief uses game actions. Custom pressure can grow by game hour and change by up to 5 per model decision. |
+| Personality DNA | Enabled numeric scores and behavioral cues reach the model. Built-in modifiers account for selected perks, mood and conditions. Each axis can be excluded from AI decisions. |
+| Feelings | Attitudes are directional. AI sees this person's enabled values for perceived people and can suggest changes for visible partners. Locks protect the relationship. Each AI delta is limited to ±5 and values stay between 0 and 100. |
+| Memories | Importance raises recall priority. Confidence indicates belief. A striking rumor can be memorable and doubtful. Recency, matching words, location and available tokens also affect inclusion. |
+| Intentions | Long is a persistent principle. The model may change short plans or abandon them while keeping that principle. |
+| Private thoughts | Edit, disable or remove individual thoughts. The latest enabled thought can inform the character's next decision. Other characters cannot hear it. |
+
+**Mind → V2** contains current values, memories, intentions and thoughts. The latter three have editable AI drafts. **Changes** in chat lists up to 120 recent updates with old and new scores. Causes include manual edits, time, actions and the model's explanation for a relationship change. **Settings → Prompts → Preview** and the V2 inspector show what was sent outside Live mode. These features use your selected model. Generated text and explanations can be mistaken.
 
 ### V2 quick start
 

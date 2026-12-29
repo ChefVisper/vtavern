@@ -176,7 +176,7 @@ export async function request(c,system,data,abort=new AbortController().signal,r
   }
   const result=decode(answer,roleplay);
   if(roleplay&&c.received){
-    const allowed=['action','beat','sound','say','after','reply','act','target','verb','room','objectRef','actionId','label','item','facing','accept','goal','nextGoal','remember','effect','relationship','mood','intention','thought','memory','shareRumor'];
+    const allowed=['action','beat','sound','say','after','reply','act','target','verb','room','objectRef','actionId','label','item','facing','accept','goal','nextGoal','remember','effect','relationship','needChanges','playerResponse','mood','intention','thought','memory','shareRumor'];
     c.received({response:Object.fromEntries(allowed.filter(k=>Object.hasOwn(result,k)).map(k=>[k,result[k]])),
       latencyMs:Math.round(performance.now()-start),inputTokens:limit(usage?.prompt_tokens),outputTokens:limit(usage?.completion_tokens)});
   }

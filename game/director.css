@@ -1,4 +1,5 @@
 #director,#life{--accent:#91e2bd;--edge:#394b47;display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+#life .vSlot small,#life .vSlot label{overflow-wrap:anywhere}
 .vHero{border-radius:13px;background:linear-gradient(110deg,#203e35,#243030);padding:16px;border:1px solid #416b59}
 .vHero strong{font:700 21px Lora,serif;color:var(--accent)}
 .vHero p:last-child{margin-bottom:0}

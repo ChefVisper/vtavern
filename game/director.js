@@ -79,6 +79,7 @@ export function preset(name){
 export function personality(a,c,values={}){
   const out=[];
   for(const [key,pair] of Object.entries(axes)){
+    if(a.life?.disabled?.[key])continue;
     let n=clamp(baseDNA(a,key));
     if(c.flags.modifiers){
       for(const p of a.perks){
