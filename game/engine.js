@@ -1,3 +1,4 @@
+import {capture,changes} from './changes.js';
 import {schedule,batches,deliveredRequest} from './schedule.js';
 import {routine,spread,progressJob,learn,localAction,updateNeeds,satisfy,transfer,socialSnapshot} from './life.js';
 import {sees} from './vision.js';
@@ -237,6 +238,12 @@ function narratedPlan(s,text,target,infer){
 // Player input is applied immediately. An explicit End turn is the only
 // entry point for NPC turns, effect timers, the clock and AP replenishment.
 export function act(s,input,c){
+  const prior=c&&capture(s,[playerOf(s)]);
+  const result=playerAction(s,input,c);
+  if(prior)changes(s,prior,input.text?.slice(0,150)||input.verb||input.action||'Player action');
+  return result;
+}
+function playerAction(s,input,c){
   const p=playerOf(s);
   if(!range(p))return false;
   const batch=s.sequence+1;
@@ -375,6 +382,7 @@ export async function advance(s,input={},model,director,report){
   if(typeof model!=='function')throw Error('AI connection required. Open Settings.');
   if(input.action||input.text||input.say)act(s,input,c);
   const p=playerOf(s),cast=cycle(s);
+  const prior=capture(s,[p,...cast]),causes=new Map();
   const t=++s.rounds[s.node],check=s.options.interval>0&&t%s.options.interval===0;
   progress(s);
   const waiting=!p.acted&&!session(s,p);
@@ -502,7 +510,13 @@ export async function advance(s,input={},model,director,report){
       if(heard&&listener){satisfy(a,c,'talk');satisfy(listener,c,'talk')}
     }
     if(d.remember)remember(a,d.remember,s.turn,{sources});
-    if(d.relationship)shiftBond(s,a,d.relationship);
+    if(d.relationship&&shiftBond(s,a,d.relationship))causes.set(a.id,{target:d.relationship.target,
+      reason:d.relationship.reason||line?.actions?.slice(0,160)||line?.speech?.slice(0,160)||parts[0]?.text.slice(0,160)||'Interaction'});
+    const current=causes.get(a.id)||{};
+    if(heard||d.needChanges||!['wait','cancel'].includes(d.action)){
+      current.needs=(heard?'Conversation':d.needChanges?'Scene response':d.verb||d.action)+' and elapsed time';
+      causes.set(a.id,current);
+    }
     if(d.mood)a.mood=d.mood;
     if(d.goal&&d.action==='wait'&&!a.task&&d.intention?.decision!=='pause')a.goal=d.goal;
     if(check&&!a.locked.effects&&d.effect&&!a.effects.some(e=>e.id===d.effect)){
@@ -541,6 +555,7 @@ export async function advance(s,input={},model,director,report){
     updateNeeds(s,[p,...cast],c);
   }
   for(const a of Object.values(s.people)){delete a.spent;delete a.acted}
+  changes(s,prior,'Turn resolution and elapsed time',causes);
   tick(s);s.turn++;delete s.retry;
   if(c&&waiting&&!answered.size){
     if(!eligible.length)return 'No awake NPC available in this region.';

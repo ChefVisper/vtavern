@@ -335,3 +335,15 @@ test('custom DNA, directed feelings and pressure changes reach the model and obe
   assert.equal(shiftBond(s,alice,d.relationship),false);
   assert.doesNotMatch(JSON.stringify(scene(s,off('dna','needs','relations'))),/Bravery|Admiration|Sunlight/);
 });
+
+import {visibleChanges} from '../game/changes.js';
+test('change panel only records applied deltas, explains them and hides NPC scores in Live',async()=>{
+  const {s,alice}=setup(),c=options();
+  alice.relations.p=[98,25,30,0,0,2,15];
+  act(s,{text:'You offer a flower.',target:'alice'},c);
+  await advance(s,{},()=>({action:'wait',relationship:{target:'p',delta:{Friendship:8,Resentment:-3},reason:'A flower'}}),c);
+  const row=visibleChanges(s).find(r=>r.section==='Feelings'&&r.id==='alice');
+  assert.deepEqual(row.values,[['Friendship',98,100],['Resentment',2,0]]);
+  assert.equal(row.reason,'A flower');
+  s.options.rp='live';assert.ok(visibleChanges(s).every(r=>r.id==='p'));
+});

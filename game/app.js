@@ -1,3 +1,4 @@
+import {capture,changes,visibleChanges} from './changes.js';
 import {traitEditor} from './director-ui.js';
 import {traitRows,meaning} from './traits.js';
 import {live,visibleToUser,readerLog,visibleLog} from './perspective.js';
@@ -413,6 +414,16 @@ function compass(id){
   dialog('Face direction','Crosshair',row(face(a)+'<div><strong>'+esc(identity(state,a))+'</strong><br><small>Facing '+bearings[a.facing][2]+' · 0 AP</small></div>')+
     '<div class="compass">'+directions.map(k=>k?btn('faceDir:'+id+':'+k,facingIcon(k,21)+k,k===a.facing?'active':'',bearings[k][2]):face(a)).join('')+'</div>'+
     sub('North is up. Each step turns you toward its direction. Settings → Vision adjusts the forward cone and all-around awareness. Hearing is independent.')+row(btn('person:'+id,'Back to character')));
+}
+function changesPanel(){
+  const rows=visibleChanges(state);
+  const name=id=>state.people[id]?identity(state,state.people[id]):'Former resident';
+  dialog('Changes','NotebookText',sub(livePlay()?'Only your character’s values are visible.':'Latest 120 updates · newest first. AI reasons describe the model’s interpretation.')+
+    (rows.map(r=>'<article class="delta"><small>Turn '+r.turn+' · '+esc(r.section)+'</small><strong>'+esc(name(r.id))+
+      (r.target?' → '+esc(name(r.target)):'')+'</strong><div>'+r.values.map(([label,from,to])=>{
+        const n=Math.round((to-from)*100)/100;
+        return '<span class="'+(n>0?'gain':n<0?'loss':'')+'">'+esc(label)+' '+(Number.isFinite(n)?(n>0?'+':'')+n+' · ':'')+esc(from)+' → '+esc(to)+'</span>';
+      }).join('')+'</div><small>Reason · '+esc(r.reason)+'</small></article>').join('')||sub('No score changes yet.')));
 }
 function logEditor(ids){
   const group=ids.split(',').map(id=>state.log.find(e=>e.id===+id)).filter(Boolean);
@@ -901,11 +912,18 @@ function handle(action){
     case 'editdef':return editDefinition(id,k);
     case 'entry':return editEntry(id,k,v);
     case 'remove':return removeEntry(id,k,v);
-    case 'trait':return traitEditor(state,state.people[id],k,v,{form,config,shared:archive.shared,finish(){
-      commit();profile(id,1);
+    case 'changes':return changesPanel();
+    case 'trait':{
+      const prior=capture(state,[state.people[id]]);
+      return traitEditor(state,state.people[id],k,v,{form,config,shared:archive.shared,finish(){
+      changes(state,prior);commit();profile(id,1);
       if(v){const sel=$('[name=other]');sel.value=v;sel.onchange()}
     }});
-    case 'life':return characterEditor(state,state.people[id],director,{form,config,playing:!editing,finish(){commit();profile(id,1)}});
+    }
+    case 'life':{
+      const prior=capture(state,[state.people[id]]);
+      return characterEditor(state,state.people[id],director,{form,config,playing:!editing,finish(){changes(state,prior);commit();profile(id,1)}});
+    }
     case 'edit':return editPerson(id,k);
     case 'lock':{
       const a=state.people[id];a.locked[k]=!a.locked[k];commit();return profile(id,k==='clothes'?2:0);
@@ -1080,7 +1098,8 @@ function profile(id,tab=0){
         const [slider,num]=el.querySelectorAll('input');
         const update=()=>{
           values[i]=+slider.value;num.value=slider.value;
-          a.relations[other]=values.slice();save('bond:'+a.id+':'+other+':'+i);
+          const prior=capture(state,[a]),group='bond:'+a.id+':'+other+':'+i;
+          a.relations[other]=values.slice();changes(state,prior,'Manual edit',undefined,group);save(group);
         };
         slider.oninput=update;
         num.oninput=()=>{if(num.value!==''){slider.value=num.value;update()}};
