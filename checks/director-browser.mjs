@@ -46,7 +46,7 @@ try{
     await page.click('#panel button[type=submit]');await page.waitForSelector('[data-do="life:alice"]');await click('close');
     await page.selectOption('#target','alice');await page.fill('#message','"Alice?"');await page.click('#chat .compose button');
     await click('end');await page.waitForSelector('#log :text("Good morning.")');
-    assert.equal(calls,1);assert.doesNotMatch(await page.innerText('#log'),/private test/);
+    assert.equal(calls,1);assert.match(await page.innerText('#log .privateLine'),/private test/);
     for(let i=0;i<5;i++){
       await click('end');
       await page.waitForFunction(n=>document.querySelector('#turn strong').textContent==='Turn '+n,i+3);

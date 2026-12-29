@@ -1,3 +1,4 @@
+import {visibleToUser,live} from './perspective.js';
 import {visionMap} from './vision.js';
 import {bearings,identity,clock} from './scene.js';
 import {hearingMap} from './hearing.js';
@@ -72,7 +73,7 @@ export function viewport(board,get,tap,placing=()=>false){
     ctx.fillStyle=shade;ctx.fillRect(0,0,w,h);
     if(s.options.visionOverlay){
       const selected=s.people[s.options.viewer];
-      const eyes=selected&&selected.node===s.node?[selected]:local(s).filter(a=>a!==playerOf(s));
+      const eyes=live(s)?[playerOf(s)]:selected&&selected.node===s.node?[selected]:local(s).filter(a=>a!==playerOf(s));
       const field=visionMap(s,eyes);
       const colors=['#090d31a6','#46bcff52','#4be5a164'];
       for(let y=Math.max(0,Math.floor(-top/z));y<Math.min(SIZE,(h-top)/z);y++)
@@ -84,7 +85,7 @@ export function viewport(board,get,tap,placing=()=>false){
       for(const a of eyes)ctx.strokeRect(left+a.x*z,top+a.y*z,z,z);
     }else if(s.options.overlay){
       const listener=s.people[s.options.listener];
-      const ears=listener&&listener.node===s.node?[listener]:local(s).filter(a=>a!==playerOf(s));
+      const ears=live(s)?[playerOf(s)]:listener&&listener.node===s.node?[listener]:local(s).filter(a=>a!==playerOf(s));
       const overlay=hearingMap(s,ears);
       for(let y=Math.max(0,Math.floor(-top/z));y<Math.min(SIZE,(h-top)/z);y++)
         for(let x=Math.max(0,Math.floor(-left/z));x<Math.min(SIZE,(w-left)/z);x++){
@@ -110,7 +111,7 @@ export function viewport(board,get,tap,placing=()=>false){
       ctx.strokeStyle='#ffe5aece';ctx.lineWidth=1;ctx.strokeRect(x+.5,y+.5,z-1,z-1);
     }
     const labels=[];hits=[];
-    const sorted=local(s).sort((a,b)=>a.y-b.y||a.x-b.x);
+    const sorted=local(s).filter(a=>visibleToUser(s,a)).sort((a,b)=>a.y-b.y||a.x-b.x);
     for(const a of sorted){
       const x=left+a.x*z,y=top+a.y*z,player=a===playerOf(s);
       if(x < -z||x>w+z||y < -z||y>h+z*2)continue;

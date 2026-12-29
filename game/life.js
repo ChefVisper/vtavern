@@ -137,7 +137,7 @@ export function sceneV2(s,a,c,v){
   if(on.weather)v.weather=weather(s,c);
   if(on.inventory&&bag(a).length)v.inventory=bag(a).slice();
   if(on.activity&&flags.staged&&life.job)v.cooking={remaining:life.job.left,inReach:life.job.node===a.node&&distance(a,life.job)===1};
-  if(on.thoughts&&life.thoughts?.length)v.previousThought=life.thoughts.at(-1).text;
+  if(on.thoughts)v.previousThought=life.thoughts?.findLast(t=>t.enabled!==false)?.text;
   // Do not pay for empty descriptions or the whole catalog on every turn.
   v.actionCatalog=v.actionCatalog.slice(0,12);
   if(!v.request&&!v.activity&&!v.nearby.length)v.actionCatalog=[];
@@ -166,7 +166,7 @@ export function learn(s,a,c,d,sources,place){
   if(!d.thought&&!d.memory&&!d.intention)return;
   const life=a.life??={};
   if(c.on.thoughts&&d.thought){
-    (life.thoughts??=[]).push({turn:s.turn,text:d.thought,sources});
+    (life.thoughts??=[]).push({turn:s.turn,text:d.thought,sources,at:sources.at(-1)??s.sequence});
     life.thoughts=life.thoughts.slice(-16);
   }
   if(c.on.memory&&d.memory&&c.flags.journal&&c.flags[d.memory.kind]){

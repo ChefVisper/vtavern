@@ -48,6 +48,7 @@ export function changeLine(s,id,text){
     const memory=a.memory.find(e=>e.id===id);
     const forget=remove||memory?.backView&&facial(value);
     if(memory){
+      if(forget&&entry.audience)entry.audience=entry.audience.filter(x=>x!==a.id);
       if(forget)a.memory=a.memory.filter(e=>e!==memory);
       else memory.text=value;
     }
@@ -82,6 +83,7 @@ export function replaceMessage(s,group,text){
   const ids=new Set(group.map(e=>e.id));
   if(parsed.length>180)throw Error('Keep the message within 180 parts.');
   const fresh=parsed.map(part=>({...first,...part,id:++s.sequence,batch:first.batch??first.id}));
+  if(first.audience)for(const e of fresh)e.audience=[];
   const replace=(list,items)=>{
     const index=list.findIndex(e=>ids.has(e.id));
     if(index<0)return list;
@@ -111,7 +113,8 @@ export function replaceMessage(s,group,text){
       // through a wall must never grant a view through that wall.
       if(a.id!==first.from&&!evidence&&!queued&&!(quoted&&e.kind==='say'))continue;
       if(!channel&&evidence?.backView&&facial(e.text))continue;
-      const {batch,...memory}=e;
+      if(e.audience)e.audience.push(a.id);
+      const {batch,audience,...memory}=e;
       if(evidence?.backView)memory.backView=true;
       delivered.push(memory);
       if(quoted&&e.kind==='say')remember(a,e.name+' said “'+e.text+'”',e.turn,{event:e.id});

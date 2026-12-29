@@ -1,3 +1,4 @@
+import {visibleToUser,live} from './perspective.js';
 import {furniture} from './furniture.js';
 import {playerOf,noise,tile,local,SIZE,regions} from './world.js';
 
@@ -200,7 +201,7 @@ export function mini(ctx,s){
       ({grass:'#37423f',floor:'#9c7251',stone:'#797573',rug:'#ab4c40',runner:'#4e8994',parquet:'#ad7f56',ceramic:'#afa295'})[t.terrain];
     ctx.fillRect(x*z,y*z,z,z);
   }
-  for(const a of local(s)){
+  for(const a of local(s).filter(a=>visibleToUser(s,a))){
     ctx.fillStyle='#f0e8cf';ctx.fillRect(a.x*z,a.y*z,z*1.5,z*1.5);
   }
   const p=playerOf(s);

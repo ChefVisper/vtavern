@@ -141,6 +141,7 @@ export function prepare(c,system,data,roleplay=false){
   if(roleplay&&data?.self&&(!v2||v2.on.style))data={...data,replyStyle:replyStyles[opts.replyStyle||'detailed']};
   const compiled=v2&&compose(v2,data);
   if(compiled)system=compiled.system;
+  if(roleplay&&data.narration)system+='\nFollow narration.subject in beat and after. Only the pinned main character is you, even if someone else is controlled. Keep private mental states in thought alone. Never describe unobservable motives in beat, say or after.';
   const {input,tokens,trimmed,view}=fit(system,template,data,Math.min(limit-output,v2?.input??Infinity),compiled?.render,v2);
   const prompt=system+'\nScene data\n'+input+'\nJSON response\n';
   const sampling=samplingOptions(settings,opts);

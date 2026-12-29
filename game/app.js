@@ -1,3 +1,5 @@
+import {live,visibleToUser,readerLog,visibleLog} from './perspective.js';
+import {outfit} from './appearance.js';
 import {directorEditor,characterEditor,loadDirector} from './director-ui.js';
 import {weather} from './life.js';
 import {allocation} from './schedule.js';
@@ -46,6 +48,8 @@ catch{storageWarning='Could not read the saved connection. Check browser storage
 try{config.generation=optionsFrom(JSON.parse(localStorage.getItem(generationKey))||{})}
 catch{config.generation={}}
 const player=()=>playerOf(state);
+const livePlay=()=>!editing&&live(state);
+const shownCast=()=>local(state).filter(a=>!livePlay()||visibleToUser(state,a));
 function timeline(){
   let store;
   try{store=sessionStorage}catch{}
@@ -121,18 +125,19 @@ function logRows(entries,editable=false){
   const rows=[];
   for(const e of entries){
     const last=rows.at(-1);
-    if(e.from&&last?.turn===e.turn&&last.from===e.from&&last.parts[0].batch===e.batch)last.parts.push(e);
+    if(e.kind!=='thought'&&last?.parts[0].kind!=='thought'&&e.from&&last?.turn===e.turn&&last.from===e.from&&last.parts[0].batch===e.batch)last.parts.push(e);
     else rows.push({from:e.from,turn:e.turn,parts:[e]});
   }
   return rows.map(e=>{
     const stamp=e.parts[0].time?' · '+esc(e.parts[0].time):'';
     const divider=turn!==e.turn?'<div class="divider">Turn '+e.turn+stamp+'</div>':'';
     turn=e.turn;
-    const edit=editable?btn('editLog:'+e.parts.map(t=>t.id).join(','),icon('Pencil',14),'editLog','Edit or delete message'):'';
+    const edit=editable&&e.parts[0].kind!=='thought'?btn('editLog:'+e.parts.map(t=>t.id).join(','),icon('Pencil',14),'editLog','Edit or delete message'):'';
     const a=state.people[e.from];
     if(!a&&e.from)return divider+'<div class="ambient">'+esc(e.parts[0].name||'Former resident')+' · '+e.parts.map(t=>esc(formatPart(t))).join(' ')+edit+'</div>';
     if(!a)return divider+'<div class="ambient">'+icon('Wind',17)+'<span>'+esc(e.parts[0].text)+'</span>'+edit+'</div>';
     const prose=e.parts.map(t=>{
+      if(t.kind==='thought')return '<span class="privateLine">Thought · '+esc(t.text)+'</span>';
       const style=t.kind==='say'?'spoken':t.kind==='act'?'narration':'cue';
       return '<span class="'+style+'">'+esc(formatPart(t))+'</span>';
     }).join(' ');
@@ -141,7 +146,7 @@ function logRows(entries,editable=false){
 }
 let focusedActivity='';
 function render(){
-  const p=player(),cast=local(state),now=clock(state);
+  const p=player(),cast=shownCast(),now=clock(state);
   $('#mini .nodes').innerHTML=nodes(state).map((r,i)=>'<span class="'+(i===state.node?'here':'')+'" title="'+esc(r.name)+'">'+icon(r.icon,12)+'</span>').join('');
   $('#place').innerHTML='<strong>'+icon('MapPin',17)+esc(locationName(state,p))+'</strong><small>'+icon('Crosshair',13)+p.x+', '+p.y+' &nbsp;·&nbsp; '+icon('Footprints',13)+remaining(p)+' AP'+(p.id==='p'?'':' · '+esc(p.name))+'</small>';
   if(editing)$('#place').innerHTML='<strong>'+icon('MapPin',17)+esc(nodes(state)[state.node].name)+'</strong><small>Start as '+esc(p.name)+'</small>';
@@ -169,9 +174,9 @@ function render(){
   target.innerHTML=options([['','Everyone'],...cast.filter(a=>a!==p).map(a=>[a.id,identity(state,a)])],old);
   const status=activeDirector()?'V2 · '+director.mode+(director.on.weather?' · '+weather(state,director):''):'AI ready';
   $('#mode').textContent=configured(config)?status:'Set up AI';
-  const log=$('#log'),logKey=JSON.stringify([state.log,state.order.map(id=>identity(state,state.people[id]))]);
+  const rows=readerLog(state),log=$('#log'),logKey=JSON.stringify([rows,state.order.map(id=>identity(state,state.people[id]))]);
   if(logKey!==render.lastLog){
-    render.lastLog=logKey;log.innerHTML=logRows(state.log,true);log.scrollTop=log.scrollHeight;
+    render.lastLog=logKey;log.innerHTML=logRows(rows,true);log.scrollTop=log.scrollHeight;
   }
   $('[data-do="grid"]').classList.toggle('active',state.options.grid);
   for(const b of document.querySelectorAll('nav button'))b.classList.toggle('active',b.dataset.do===(building?'build':'map'));
@@ -226,7 +231,7 @@ async function turn(input={},retry=false){
   const signal=controller.signal;
   let generated=false,deferred=false;
   const c=activeDirector(),reserve=c?allocation(c,()=>{deferred=true}):null;
-  const inspecting=c?.flags.inspector,turnRecords=new Map();
+  const inspecting=!livePlay()&&c?.flags.inspector,turnRecords=new Map();
   const collect=(a,fields)=>{
     if(!inspecting)return;
     const entry=turnRecords.get(a.id)||{turn:next.turn,name:a.name};
@@ -235,18 +240,18 @@ async function turn(input={},retry=false){
   try{
     const startEvent=next.sequence;
     const waitNotice=await advance(next,{target:target.value},async(s,a,asked,check)=>{
-      $('#mode').textContent=identity(s,a)+' is thinking…';
+      $('#mode').textContent=livePlay()?'Thinking…':identity(s,a)+' is thinking…';
       const response=await choose({...config,director:c,reserve,received:inspecting?data=>collect(a,data):null,inspect:payload=>{
         const {body,tokens,output,limit,trimmed,corrected}=payload;
         collect(a,payload);
-        if(!c||inspecting)lastRequests.set(scope,{body,tokens,output,limit,trimmed,corrected,name:a.name,turn:s.turn});
+        if(!livePlay()&&(!c||inspecting))lastRequests.set(scope,{body,tokens,output,limit,trimmed,corrected,name:a.name,turn:s.turn});
       }},s,a,asked,check,signal);
       generated=true;return response;
     },c,inspecting?collect:null);
     if(!signal.aborted){
       if(deferred)toast('Turn token cap reached. Waiting requests preserved.');
       else if(waitNotice)toast(waitNotice);
-      else if(c&&generated&&!next.log.some(e=>e.id>startEvent&&e.from&&e.from!==next.controlled))
+      else if(c&&generated&&!visibleLog(next).some(e=>e.id>startEvent&&e.from&&e.from!==next.controlled))
         toast('AI turn complete · No visible or audible response.');
       if(inspecting){
         traces.unshift(...[...turnRecords.values()].slice(0,16));traces.splice(16);
@@ -274,7 +279,7 @@ function tap(q){
     if(!paint(state,x,y,brush))return toast('This tile is occupied.');
     commit('build');return;
   }
-  if(a)return profile(a.id);
+  if(a&&visibleToUser(state,a))return profile(a.id);
   if(editing)return toast('Use Build to place objects or Characters to set starting positions.');
   if(!range(p))return toast('End your turn until awake.');
   const actions=objectActions(t);
@@ -332,7 +337,10 @@ function showMenu(id=selected){
 }
 function enter(data,design=false,hideMenu=true){
   traces.length=0;
-  state=data.state;slot=data.slot;$('#toast').hidden=true;
+  state=data.state;slot=data.slot;
+  state.options.rp=design?'omniscient':localStorage.getItem('vtavern:rp')||state.options.rp||'omniscient';
+  for(const e of state.log)if(e.from&&!e.audience)e.audience=state.order.filter(id=>id===state.controlled||state.people[id].memory.some(m=>m.id===e.id));
+  $('#toast').hidden=true;
   editing=design;scope=design?'design-'+selected:slot.id;
   historyLog=timeline();
   target.value='';draft();panel.close();
@@ -559,7 +567,7 @@ function generationFields(f,d){
 }
 function generationTabs(){
   const g=config.generation||{};
-  const people=local(state).filter(a=>a!==player()).map(a=>[a.id,a.name]);
+  const people=(livePlay()?[]:local(state)).filter(a=>a!==player()).map(a=>[a.id,a.name]);
   return '<div id="parameters" hidden><h3>Generation</h3>'+
     sub('Shared across worlds. Numbers follow the selected model until edited. Clear a field to restore its suggested value. Neutral extras are omitted. Max context includes output.')+
     '<p id="paramInfo" role="status"></p>'+
@@ -580,14 +588,14 @@ function generationTabs(){
     row(area('Raw prompt template','rawPrompt',g.rawPrompt||sceneTemplate,4))+
     row(btn('compactPrompt','Use compact system')+btn('resetPrompts',icon('RotateCcw',15)+' Restore defaults'))+
     '</div><hr><h3>Request inspector</h3>'+
-    sub('Preview uses the current form and world snapshot. Last sent shows the actual last NPC request body in this page, without connection headers. Keep private character details in mind when sharing.')+
+    sub(livePlay()?'NPC prompts are hidden in Live mode.':'Preview uses the current form and world snapshot. Last sent shows the actual last NPC request body in this page, without connection headers. Keep private character details in mind when sharing.')+
     row(select('Character','previewActor',people,target.value))+
     row(btn('previewPrompt','Preview')+btn('lastPrompt','Last sent'))+
     '<p id="estimate" role="status"></p><textarea id="payload" readonly hidden rows="11" aria-label="Request body"></textarea></div>';
 }
 function wireGeneration(f){
   f.systemPrompt.maxLength=100000;f.rawPrompt.maxLength=50000;
-  const existing=lastRequests.get(scope);
+  const existing=!livePlay()&&lastRequests.get(scope);
   $('[data-do=lastPrompt]').disabled=!existing;
   $('[data-do=previewPrompt]').disabled=!f.previewActor.value;
   const estimate=$('#estimate'),raw=$('#payload');
@@ -655,6 +663,8 @@ function settingsDialog(){
   const o=state.options;
   form('Settings','Settings','<div id="general">'+
     row(select('AI system','engineVersion',[[1,'V1 · Classic'],[2,'V2 · Director']],director.version))+
+    row(select('RP mode','rp',[['omniscient','Omniscient'],['live','Live'],['god','God']],editing?localStorage.getItem('vtavern:rp')||'omniscient':o.rp))+
+    sub('Omniscient shows the reader every scene and thought. Live follows the controlled character’s senses and hides other minds. God also grants the controlled character full story knowledge. NPCs keep their own senses.')+
     '<div id="vShortcut">'+row(btn('settingsTab:director','Customize V2','primary'))+'</div>'+
     row('<h3>Model connection</h3>')+
     sub('AI is required for turns. The provider, model and key are saved across worlds in this browser. Only save credentials on a trusted device.')+
@@ -675,13 +685,16 @@ function settingsDialog(){
       ['all','Everything'],['classic','Classic'],['flow','Advanced']],o.hearing))+
     sub('Everything lets every character hear speech across regions. Inactive regions stay paused. Classic uses distance and line of sight. Advanced carries sound along open paths, with loss through walls and closed doors.')+
     hearingControls(o)+'<hr>'+row(check('Show hearing area on map','overlay',o.overlay))+
-    row(select('Listener','listener',[['','All local NPCs'],...local(state).map(a=>[a.id,a.name])],o.listener))+
+    row(select('Listener','listener',[['','All local NPCs'],...shownCast().map(a=>[a.id,a.name])],o.listener))+
     '<div class="scale"></div><div class="legend"><span>Silent</span><span>Unlikely</span><span>Certain</span></div>'+
     sub('The combined map shows the best chance among local NPCs. Each listener rolls once per spoken line. Hearing does not force a reply.')+'</div>'+visionControls(o)+generationTabs()+'<div id="director" hidden></div>',async d=>{
       endpoint(d.url);
       const generation=generationFields(f,d),capabilities=modelMetadata(d,config);
       const limits=modelProfile({...d,capabilities});
       if(generation.maxTokens&&Math.min(generation.maxTokens,limits.outputCap)>=Math.min(generation.context??limits.values.context,limits.contextCap))throw Error('Max output must be smaller than Max context.');
+      localStorage.setItem('vtavern:rp',d.rp);
+      if(!editing)o.rp=d.rp;
+      if(d.rp==='live'){traces.length=0;lastRequests.clear()}
       const priorVersion=director.version;
       director=studio.save();
       if(director.version!==priorVersion||director.version===2&&!director.flags.inspector){traces.length=0;lastRequests.clear()}
@@ -749,9 +762,9 @@ function settingsDialog(){
   };
 }
 function castDialog(){
-  dialog('Characters','Users',list(state.order.map(id=>{
+  dialog('Characters','Users',list(state.order.filter(id=>!livePlay()||visibleToUser(state,state.people[id])).map(id=>{
     const a=state.people[id];
-    return btn('person:'+id,face(a)+'<span><strong>'+esc(identity(state,a))+(a===player()?' · Playing':'')+(a.id===mainId(state)?' · Main':'')+'</strong><small>'+esc(locationName(state,a))+' · '+esc(a.mood)+'</small></span><span class="push">'+icon('ChevronRight')+'</span>');
+    return btn('person:'+id,face(a)+'<span><strong>'+esc(identity(state,a))+(a===player()?' · Playing':'')+(a.id===mainId(state)?' · Main':'')+'</strong><small>'+esc(locationName(state,a))+' · '+(livePlay()&&a!==player()?'In sight':esc(a.mood))+'</small></span><span class="push">'+icon('ChevronRight')+'</span>');
   }).join(''))+row(btn('newperson',icon('UserPlus')+' New character','primary')+btn('generatePerson',icon('Sparkles',16)+' Generate with AI')+btn('order',icon('ListOrdered')+' Turn order')));
 }
 function handle(action){
@@ -860,7 +873,7 @@ function handle(action){
     }
     case 'stand':panel.close();return turn({action:'stand'});
     case 'walk':case 'toggle':panel.close();return turn({action:cmd,x:+id,y:+k});
-    case 'order':return orderDialog();
+    case 'order':return livePlay()?toast('Turn order is hidden in Live mode.'):orderDialog();
     case 'up':case 'down':{
       const ids=local(state).map(a=>a.id),i=ids.indexOf(id),j=i+(cmd==='up'?-1:1);
       if(j<0||j>=ids.length)return;
@@ -957,6 +970,13 @@ function newPerson(draft={},brief=''){
   if(brief)$('[data-do=reviseCharacter]').onclick=()=>characterIdea(brief);
 }
 function profile(id,tab=0){
+  if(livePlay()&&id!==state.controlled){
+    const b=state.people[id];
+    if(!visibleToUser(state,b))return toast('Out of sight.');
+    return dialog(identity(state,b),'UserRound',row(face(b)+sub('Live · visible clothing'))+
+      Object.values(outfit(state,b)).map(o=>sub(esc(o.name))).join('')+
+      row(btn('talk:'+id,'Talk')+btn('personActions:'+id,'Actions')+btn('control:'+id,'Control')+btn('main:'+id,'Make main character')));
+  }
   const a=state.people[id],c=state.catalog;
   const tabs=tabbar(Object.entries(['Overview','Mind','Outfit','Memory','Card']),tab,'person:'+id+':');
   function heading(key,title,actions=''){
@@ -1139,7 +1159,7 @@ function removeEntry(id,k,v){
 }
 function useAction(definition,who){
   if(!definition||editing)return;
-  const candidates=local(state).filter(b=>b!==player());
+  const candidates=shownCast().filter(b=>b!==player());
   if(!candidates.length)return dialog('Action','Hand',sub('Add another character to this region first.'));
   form(definition.name,'Hand',sub(esc(definition.desc))+
     sub(durations[definition.duration]+' · '+rangeLabels[definition.range]+' tiles')+

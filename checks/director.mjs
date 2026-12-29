@@ -223,3 +223,32 @@ test('disabling the wait override restores the previous idle schedule',async()=>
   for(let i=1;i<=8;i++)await advance(s,{},()=>{turns.push(i);return wait()},c);
   assert.deepEqual(turns,[1,2,5,6]);
 });
+
+import {readerLog,fixNarration,visibleToUser} from '../game/perspective.js';
+test('reader knowledge never becomes NPC knowledge and Live uses actual delivery',()=>{
+  const {s,alice,p,katie}=setup();
+  s.options.rp='omniscient';s.options.vision='classic';s.options.hearing='classic';s.options.hearingScale=0;
+  alice.x=2;alice.y=2;
+  record(s,alice,'Hidden remark','say');
+  alice.life={thoughts:[{turn:s.turn,text:'Hidden thought'}]};
+  assert.ok(readerLog(s).some(e=>e.text==='Hidden remark'));
+  assert.ok(readerLog(s).some(e=>e.text==='Hidden thought'));
+  assert.doesNotMatch(JSON.stringify(scene(s,options(),p)),/Hidden/);
+  s.options.rp='live';
+  assert.equal(visibleToUser(s,alice),false);
+  assert.doesNotMatch(JSON.stringify(readerLog(s)),/Hidden/);
+  s.options.rp='god';
+  assert.match(JSON.stringify(scene(s,options(),p)),/Hidden thought/);
+  assert.doesNotMatch(JSON.stringify(scene(s,options(),katie)),/Hidden thought/);
+  s.options.rp='live';
+  assert.doesNotMatch(JSON.stringify(p.memory),/Hidden/);
+});
+test('main perspective survives control changes and leaves quoted speech intact',async t=>{
+  const {s,alice,katie}=setup();s.options.rp='omniscient';
+  s.mainCharacter=alice.id;s.controlled=katie.id;
+  assert.equal(fixNarration(s,alice,'She smiles. Alice sits down.'),'You smile. You sit down.');
+  assert.equal(fixNarration(s,katie,"Katie takes Alice’s hand."),"Katie takes your hand.");
+  mock(t,{action:'wait',beat:'Alice waves.',say:'Alice speaking.'});
+  const plan=await model(options())(s,alice,false,false);
+  assert.equal(plan.parts[0].text,'You wave.');assert.equal(plan.say,'Alice speaking.');
+});

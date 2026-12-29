@@ -347,6 +347,7 @@ function finishReply(s,a,batch,action){
   if(!delivered.length||delivered.some(hasNarration))return;
   const first=delivered[0],subject=mainId(s)===a.id?'You':identity(s,a);
   const player=playerOf(s);
+  if(s.options.rp&&a!==player&&!sees(s,player,a))return;
   if(sees(s,player,a)){
     record(s,a,physicalBeat(a,subject,s.turn,action),'act',first.to);
     return;

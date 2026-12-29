@@ -1,3 +1,4 @@
+import {narrator,fixNarration,godKnowledge} from './perspective.js';
 import {deliveredRequest} from './schedule.js';
 import {proposal,sceneV2} from './life.js';
 import {sees,seesFace,sightField,visionSettings} from './vision.js';
@@ -113,6 +114,8 @@ export function perception(s,a,asked,check,director){
     directlyAddressed:direct,nearby,objects:seen,history:c&&!c.on.history?[]:a.memory.slice(c?-32:-12).map(({id,pov,...e})=>({...e,previousPOV:pov&&pov!==mainId(s)?pov:undefined,
       name:s.people[e.from]?identity(s,s.people[e.from]):e.name,text:short(e.text,1300)})),
     allowedEffects:check&&!a.locked.effects?Object.entries(s.catalog.effects).map(([id,v])=>[id,v.desc]):[]};
+  if(s.options.rp)view.narration=narrator(s,a);
+  if(s.options.rp==='god'&&s.controlled===a.id)view.godKnowledge=godKnowledge(s,a);
   if(continueScene){
     view.continueScene=true;
     view.performance='Give one fresh, observable beat. Dialogue is optional.';
@@ -155,6 +158,7 @@ export async function choose(config,s,a,asked,check,signal){
     if(['give','consume'].includes(action)&&(!plan.item||action==='give'&&!present(target)))
       return {...plan,action:'wait',rejection:'Missing item or recipient'};
   }
+  if(s.options.rp)for(const part of plan.parts)if(part.kind==='act')part.text=fixNarration(s,a,part.text);
   const face=short(v.facing,12).toUpperCase();
   if(Object.hasOwn(bearings,face))plan.facing=face;
   const source=target?s.people[target]:null;

@@ -235,7 +235,8 @@ export function record(s,a,text,kind='scene',to='',random=Math.random){
       witness.memory.push(memory);if(witness.memory.length>32)witness.memory.shift();
     }
   }
-  if(!a||observed.has(playerOf(s).id)){
+  if(s.options.rp&&a)entry.audience=[...observed];
+  if(s.options.rp||!a||observed.has(playerOf(s).id)){
     s.log.push(entry);if(s.log.length>180)s.log.shift();
   }
   return observed;
