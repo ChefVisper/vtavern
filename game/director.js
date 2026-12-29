@@ -1,3 +1,4 @@
+import {placeRule,itemRule,structureRule,blockRule} from './prompt.js';
 // Device-wide V2 preferences. Character state lives only in the active save.
 export const prefKey='vtavern:director:2';
 export const axes={
@@ -14,7 +15,11 @@ export const modules={
   dna:['Personality DNA','Use these tendencies as biases, never as absolute rules.'],
   style:['Writing style','Use concrete physical detail. Vary gestures and avoid filling quiet moments with dialogue.'],
   world:['World & author notes','Respect the setting and current scene direction.'],
+  location:['Location & zones',placeRule],
   vision:['Visual context','Use only visible objects and people. Respect faceVisible and covered clothing.'],
+  items:['Items & furniture',itemRule],
+  blocks:['Ground blocks',blockRule],
+  structures:['Structure blocks',structureRule],
   hearing:['Audible context','A voice implies no visible gesture or exact location.'],
   relations:['Relationships','Treat each person differently. Mixed feelings can coexist.'],
   history:['Recent observations','React to the newest change. Avoid repeating recent beats.'],

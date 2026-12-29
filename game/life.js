@@ -109,7 +109,7 @@ function memories(s,a,c,v){
   const ranked=entries.map(f=>{
     let score=(f.importance??40)/20+(f.confidence??100)/100+3/(1+(s.turn-(f.turn??s.turn))/15);
     for(const word of words(f.text))if(cues.has(word))score+=3;
-    if(f.place===v.place)score+=1;
+    if(v.place&&f.place===v.place)score+=1;
     return {f,score};
   }).sort((u,v)=>v.score-u.score);
   return take(ranked.slice(0,24).map(({f:{sources,...rest}})=>rest),c.recall);

@@ -79,3 +79,101 @@ test('one AP at a time, the room changes on crossing the threshold and not on is
   }
   assert.equal(plan,null);
 });
+
+import {prepare} from '../game/generation.js';
+import {placeRule} from '../game/prompt.js';
+import {record} from '../game/world.js';
+
+function payload(s,a,c,generation={}){
+  const data=perception(s,a,true,false,c);
+  const out=prepare({provider:'openrouter',director:c,generation},'',data,true);
+  const [system,input]=out.body.messages;
+  return {system:system.content,v:JSON.parse(input.content),out};
+}
+function hallway(){
+  const s=newWorld('home'),{p,alice}=s.people;
+  Object.assign(alice,{x:45,y:33,facing:'S',plan:{action:'visit',room:'Bathroom'}});
+  Object.assign(p,{x:45,y:36,facing:'N'});
+  return {s,p,alice};
+}
+test('actual V1 and V2 requests keep Hall separate from both an invitation and a visible destination',()=>{
+  for(const c of [null,director])for(const rp of ['live','omniscient','god']){
+    const {s,p,alice}=hallway();
+    s.options.rp=rp;s.options.hearing='all';
+    s.pending.alice={from:'p',speech:'Come to the bathroom.',directive:'visit',room:'Bathroom'};
+    record(s,p,'Come to the bathroom.','say','alice');
+    const prompt=()=>payload(s,alice,c,c?{}:{systemPrompt:'Custom instructions.'});
+    const {v,system}=prompt();
+    assert.ok(system.includes(placeRule));
+    assert.equal(v.place,'Hall');assert.equal(v.region,'Willow House');
+    assert.deepEqual(v.position,[45,33]);assert.equal(v.possibleDestination,'Bathroom');
+    assert.deepEqual(v.travel,{destination:'Bathroom',insideDestination:false});
+    assert.equal(v.nearby.length,0);assert.equal(v.heard[0].id,'p');
+    assert.equal(v.heard[0].place,undefined);assert.equal(v.heard[0].x,undefined);
+    assert.equal(v.objects.some(o=>o.place==='Bathroom'),false);
+    assert.ok(!v.roomGuide.some(o=>o.name==='Bathroom'));
+    const door=v.objects.find(o=>o.ref==='45,34');
+    assert.equal(door.state,'closed');assert.equal(door.inReach,true);
+    assert.deepEqual(door.connects,['Hall','Bathroom']);
+    paint(s,45,34,'open');
+    const opened=prompt().v;
+    assert.equal(opened.nearby.find(b=>b.id==='p').place,'Bathroom');
+    assert.equal(opened.place,'Hall');assert.equal(opened.travel.insideDestination,false);
+    const sink=opened.objects.find(o=>o.ref==='44,38');
+    assert.equal(sink.place,'Bathroom');assert.equal(sink.distance,6);assert.equal(sink.inReach,false);
+    Object.assign(alice,{y:34});
+    assert.deepEqual(prompt().v.doorway,['Hall','Bathroom']);assert.equal(prompt().v.travel.insideDestination,false);
+    Object.assign(alice,{y:35});
+    assert.equal(prompt().v.place,'Bathroom');assert.equal(prompt().v.travel.insideDestination,true);
+    Object.assign(alice,{y:38});
+    assert.equal(prompt().v.objects.find(o=>o.ref==='44,38').inReach,true);
+  }
+});
+test('modular scene layers, template expansion and the vision switch filter the same tiles',()=>{
+  const {s,alice}=hallway();
+  paint(s,45,34,'open');paint(s,44,33,'crate');
+  const template='{{region}}|{{zone}}|{{position}}|{{travel}}|{{items}}|{{blocks}}|{{structures}}';
+  const get=(...ids)=>{
+    const c=settings({version:2,input:12000,blocks:[{id:'custom7',text:template},...ids.map(id=>({id,on:false}))]});
+    return payload(s,alice,c).v;
+  };
+  const full=get(),parts=full.guidance[0].split('|');
+  assert.deepEqual(parts.slice(0,3),['Willow House','Hall','[45,33]']);
+  assert.deepEqual(JSON.parse(parts[3]),full.travel);
+  assert.ok(JSON.parse(parts[4]).some(v=>v.kind==='crate'&&v.place==='Hall'));
+  assert.equal(JSON.parse(parts[5]).underfoot,'floor');
+  assert.equal(JSON.parse(parts[5]).N,'runner');
+  assert.ok(JSON.parse(parts[6]).some(v=>v.state==='open'));
+  assert.ok(JSON.parse(parts[6]).some(v=>v.kind==='wall'));
+  assert.ok(get('items').objects.every(o=>boundary(o.kind)));
+  assert.ok(get('structures').objects.every(o=>!boundary(o.kind)));
+  assert.equal(get('blocks').blocks,undefined);
+  const blind=get('vision');
+  assert.deepEqual(blind.objects,[]);assert.equal(blind.blocks,undefined);assert.equal(blind.place,'Hall');
+  const hidden=get('location');
+  for(const k of ['place','position','region','doorway','travel','roomGuide'])assert.equal(hidden[k],undefined);
+  assert.ok(hidden.objects.every(o=>!o.place&&!o.connects));
+  assert.ok(hidden.nearby.every(b=>!b.place));
+  assert.equal(get('activity').travel,undefined);
+  assert.equal(get('location','items','blocks','structures').guidance[0],'||||[]||[]');
+});
+test('context trimming keeps actual place and travel status, templates only reference surviving records',()=>{
+  const {s,alice}=hallway();s.options.vision='all';
+  const c=settings({version:2,input:3300,blocks:[{id:'custom1',text:'{{zone}} {{items}}'},{id:'custom2',text:'{{structures}}'}]});
+  const {v,out}=payload(s,alice,c);
+  assert.ok(out.trimmed);assert.ok(out.tokens<=3300);
+  assert.equal(v.place,'Hall');assert.equal(v.travel.insideDestination,false);
+  assert.equal(v.guidance[0],'Hall '+JSON.stringify(v.objects.filter(o=>!boundary(o.kind))));
+  assert.deepEqual(JSON.parse(v.guidance[1]),v.objects.filter(o=>boundary(o.kind)));
+});
+test('region and room use the acting character’s node and current custom tag',()=>{
+  const s=newWorld(),a=s.people.mira;
+  assert.equal(payload(s,a,director).v.region,'Pinewood');
+  assert.equal(payload(s,a,director).v.place,'Pinewood');
+  const {s:home,alice}=hallway();
+  putTag(home,45,33,'Upper passage','Floorboards creak here.');
+  const v=payload(home,alice,director).v;
+  assert.equal(v.place,'Upper passage');
+  assert.ok(v.roomGuide.find(r=>r.name===v.place).description.includes('creak'));
+  assert.deepEqual(v.objects.find(o=>o.kind==='door').connects,['Upper passage','Bathroom']);
+});

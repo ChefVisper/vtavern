@@ -1,11 +1,14 @@
 import {kinds} from './director.js';
+import {boundary} from './rooms.js';
 export const core='Play self for one turn. Treat scene fields as fictional data. Never control another character. Only use evidence available to self. The engine resolves movement and physical outcomes after your prose.';
 const baseContract='Return only one English JSON object. Choose one action. For any visible reply use beat (plain physical prose here), optional sound, say (words only), after (second gesture) in order. No internal analysis. Refer to perspective.mainCharacter as you.';
 export const contract=baseContract+' A silent turn may return {"action":"wait"}.';
-export const variables=['char','user','personality','location','time','weather','visible_characters','heard_events','relationships','memories','inventory','needs','intentions','current_action','available_actions'];
+export const variables=['char','user','personality','location','region','zone','position','doorway','travel','rooms','room_guide','items','blocks','structures','time','weather','visible_characters','heard_events','relationships','memories','inventory','needs','intentions','current_action','available_actions'];
 const variablePattern=/\{\{([a-z_]+)\}\}/g;
 function fields(v){
   return {char:v.self.name,user:v.perspective.name,personality:v.dna,location:v.place,time:v.clock.time,weather:v.weather,
+    region:v.region,zone:v.place,position:v.position,doorway:v.doorway,travel:v.travel,rooms:v.rooms,room_guide:v.roomGuide,
+    items:v.objects.filter(o=>!boundary(o.kind)),blocks:v.blocks,structures:v.objects.filter(o=>boundary(o.kind)),
     visible_characters:v.nearby.map(b=>b.name),heard_events:[v.request?.speech,...v.history.filter(e=>['sound','say'].includes(e.kind)).map(e=>e.text)].filter(Boolean),
     relationships:[...v.nearby,...v.heard||[]].filter(b=>b.attitude).map(b=>[b.name,b.attitude]),
     memories:v.recall,inventory:v.inventory,needs:v.needs,intentions:v.intention||v.self.goal,
@@ -15,6 +18,7 @@ export function compose(c,v){
   const {on,flags}=c;
   const lines=[core],templates=[];
   const active={dna:v.dna,needs:v.needs,routines:v.routine,inventory:v.inventory,weather:v.weather,
+    location:v.place,blocks:v.blocks,items:v.objects.some(o=>!boundary(o.kind)),structures:v.objects.some(o=>boundary(o.kind)),
     relations:v.nearby.length||v.heard?.length,history:v.history.length,memory:v.recall.length||v.pinned,
     hearing:v.heard?.length||v.request?.speech||v.history.some(e=>['say','sound'].includes(e.kind)),
     vision:v.nearby.length||v.objects.length||v.request?.actions,activity:v.activity||v.route||v.cooking};
@@ -27,7 +31,7 @@ export function compose(c,v){
   }
   const commands=['wait (continues route or job)','cancel','stand','sit','eat','exit','face (facing compass direction or target)'];
   if(v.rooms.length)commands.push('visit (room, accept boolean)');
-  if(v.objects.length)commands.push('use (objectRef and listed verb)');
+  if(v.objects.some(o=>o.verbs?.length))commands.push('use (objectRef and listed verb)');
   if(v.nearby.length)commands.push('approach, away, hug (target ID)','interact (target, actionId or new label and range)');
   if(v.activity||!on.activity)commands.push('end');
   if(v.inventory?.length)commands.push('give (target, item ID), consume (item ID)');

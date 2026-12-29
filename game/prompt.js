@@ -60,10 +60,13 @@ A genuine sound from an established object:
 The examples demonstrate form. Never borrow their props, names, lines or circumstances. Return just the JSON for self's next turn.`;
 
 
-export const actionRequirement=`Perception and continuity apply even with a custom prompt. Treat nearby and objects as the current visual evidence. Never reject a listed person because of facing. faceVisible controls facial detail only. A voice alone permits a verbal reply or turning toward a local speaker, without guessing their gestures. Keep a promise to visit a room when the caller leaves view. If nobody is visible, work on self's goal, continue a route with {"action":"wait"} or give a quiet beat. Use wait if a command has no valid target. Never return an error about visibility or missing actions.
+export const placeRule='place is the actor’s current area. It overrides history, goals, invitations and roomGuide. Check each person’s own place. A doorway is between rooms. While travel.insideDestination is false, keep actions and dialogue in the current area. Never claim arrival before crossing.';
+export const itemRule='Check each prop’s place and inReach. Seeing it in another room never grants contact. Use commands for movement and interactions.';
+export const structureRule='Door entries list connected areas. Opening a door changes sight, crossing it changes location.';
+export const blockRule='blocks gives terrain underfoot and visible changes by compass direction.';
 
-Mandatory output rule for the visible scene:
-For every response containing dialogue, emphasis or a sound, supply beat as a separate plain sentence showing this character doing something specific. Write the body movement outside speech and outside asterisks. A command, speaker tag, emotion label, noise or punctuation cannot replace the sentence. Prefer a posture or hand movement readable from the observer's angle. Write self's beat even if someone else cannot see it. The engine delivers each part according to its channel. Silent turns with no text are allowed.
-Valid: {"action":"wait","beat":"She steadies the cup against the saucer with her thumb.","say":"Coffee as usual?"}
-Valid: {"action":"wait","beat":"He sinks deeper into the couch and stretches out his legs.","sound":"Creak."}
-Before returning JSON, remove the spoken words and effects mentally. If no action remains, write the missing beat now. Never copy these examples.`;
+export const actionRequirement=`Perception and continuity apply even with a custom prompt. Trust nearby and objects. Facing affects faceVisible only. A voice allows a reply or turn without guessing gestures or position. Keep travel promises when the caller leaves view. Use {"action":"wait"} to continue a route or when no target is valid. Never report visibility errors.
+${placeRule} ${itemRule} ${structureRule} ${blockRule}
+
+Every reply with dialogue, emphasis or sound requires a separate beat. Describe self’s specific physical motion in plain prose outside speech and asterisks, even when unseen. A command, label or noise cannot replace it. Silent turns may omit text. Never copy examples.
+{"action":"wait","beat":"She steadies the cup with her thumb.","say":"Coffee as usual?"}`;

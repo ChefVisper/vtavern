@@ -3,14 +3,14 @@ import {traitRows,meaning} from './traits.js';
 import {narrator,fixNarration,godKnowledge,restrictBeat,eventText,pendingActions,factText} from './perspective.js';
 import {deliveredRequest} from './schedule.js';
 import {proposal,sceneV2} from './life.js';
-import {sees,seesFace,sightField,visionSettings} from './vision.js';
+import {sees,seesFace,visionSettings} from './vision.js';
 import {bearings,clock,direction,identity,mainId,sideOf} from './scene.js';
 import {matchAction,namedAction,temporaryAction} from './actions.js';
 import {activityList,activityState,actionName,interruption} from './interactions.js';
-import {local,SIZE,tile,relation,dimensions,locationName,distance} from './world.js';
+import {local,relation,dimensions,locationName,distance} from './world.js';
 import {zones,invitation} from './rooms.js';
 import {remaining,addEffect} from './engine.js';
-import {objectActions} from './objects.js';
+import {whereabouts,surroundings} from './spatial.js';
 import {rules} from './prompt.js';
 import {recall,modelReply} from './roleplay.js';
 import {outfit,socialCues,clothingLore} from './appearance.js';
@@ -46,36 +46,14 @@ export function perception(s,a,asked,check,director){
   const see=!c||c.on.vision,hear=!c||c.on.hearing,lore=s.options.clothing&&(!c||c.on.identity);
   const visible=!see?[]:local(s).filter(b=>a!==b&&sees(s,a,b));
   const nearby=visible.map(b=>({
-    id:b.id,name:identity(s,b),x:b.x,y:b.y,distance:distance(a,b),sitting:b.seated,lying:!!b.lying,
+    id:b.id,name:identity(s,b),x:b.x,y:b.y,place:!c||c.on.location?locationName(s,b):undefined,distance:distance(a,b),sitting:b.seated,lying:!!b.lying,
     facing:b.facing,sideSeen:sideOf(b,a),faceVisible:seesFace(s,a,b),
     characterDescription:b.publicCard&&(!c||c.on.identity)?biography(s,b):undefined,
     ...(c&&!c.on.relations?{}:feelings(s,a,b.id,c)),
     visible:b.perks.filter(p=>s.catalog.perks[p.id].body).map(p=>s.catalog.perks[p.id].name),
     clothing:lore?clothingLore(s,b):outfit(s,b)
   }));
-  const field=see?sightField(s,a):[],seen=[],vision=visionSettings(s);
-  for(let index=0;index<field.length;index++){
-    if(!field[index])continue;
-    const x=index%SIZE,y=Math.floor(index/SIZE),t=tile(s,x,y,a.node),obj=t?.obj;
-    if(!obj)continue;
-    const verbs=objectActions(t).map(([id])=>id).filter(id=>!['cross','eat','sit'].includes(id));
-    if(c&&obj==='toilet')verbs.push('toilet');
-    if(c&&!verbs.length&&!['chair','table','sofa','bed'].includes(obj))continue;
-    const entry={kind:obj,off:t.off||undefined,ref:x+','+y,verbs:verbs.length?verbs:undefined};
-    if(c)entry.distance=Math.abs(x-a.x)+Math.abs(y-a.y);
-    seen.push(entry);
-  }
-  // Everything can cover 4096 tiles. Prioritize nearby usable fixtures in the prompt.
-  if(c){
-    if(seen.length>24){seen.sort((u,v)=>u.distance-v.distance);seen.length=24}
-    for(const o of seen)delete o.distance;
-  }else if(seen.length>96){
-    const score=o=>{
-      const [x,y]=o.ref.split(',').map(Number);
-      return Math.hypot(x-a.x,y-a.y)+(o.verbs||['chair','table','sofa'].includes(o.kind)?0:10);
-    };
-    seen.sort((u,v)=>score(u)-score(v));seen.length=96;
-  }
+  const vision=visionSettings(s),space=whereabouts(s,a,c);
   // Event IDs exist for editing. Send the combined text just once.
   const pending=deliveredRequest(s,a,c);
   if(c&&!pending)asked=false;
@@ -84,7 +62,12 @@ export function perception(s,a,asked,check,director){
   const heard=voices.filter(id=>s.people[id]&&!nearby.some(b=>b.id===id)).map(id=>({
     id,name:identity(s,s.people[id]),...(c&&!c.on.relations?{}:feelings(s,a,id,c))
   }));
-  const rooms=zones(s);
+  const rooms=!c||c.on.location?zones(s,a.node):[];
+  // Keep the travel directory, without describing every distant fixture
+  // as part of this scene. Custom descriptions also serve as travel hints.
+  const guide=rooms.filter(r=>!r.builtin||r.name===space.place)
+    .map(({name,description})=>({name,description}));
+  const destination=rooms.length&&request?(request.directive?request.room:invitation(s,request.speech||request.actions)?.name):undefined;
   const hint=request&&matchAction(s,[request.actions,request.speech].join(' '));
   const catalog=Object.entries(s.catalog.actions).sort(([,a],[,b])=>Number(b===hint)-Number(a===hint));
   const pov=s.people[mainId(s)];
@@ -107,16 +90,16 @@ export function perception(s,a,asked,check,director){
   const view={worldContext:s.worldContext||'',clock:clock(s),vision:vision.mode==='advanced'?vision:{mode:vision.mode},turnFocus,
     performance:recentTalk?'Your last contribution was speech. Change something physically before speaking again.':'Show a choice in action. Silence is fine.',
     perspective:{mainCharacter:pov.id,name:identity(s,pov),pronoun:'you',controlled:s.controlled},
-    self:card(s,a,lore),place:locationName(s,a),rooms:rooms.map(r=>r.name),
-    roomGuide:rooms.map(({name,description})=>({name,description})),
-    controlled:s.controlled,pace:s.options.pace,tone:s.options.tone,request,possibleDestination:request?.directive?request.room:request&&invitation(s,request.speech||request.actions)?.name,
+    self:card(s,a,lore),...space,rooms:rooms.map(r=>r.name),
+    roomGuide:guide.length?guide:undefined,
+    controlled:s.controlled,pace:s.options.pace,tone:s.options.tone,request,possibleDestination:destination,
     actionCatalog:catalog.map(([id,{name,desc,duration,range,self}])=>({id,name,desc,duration,range,self})),
     currentAction:s.activities?.find(pair=>pair.ids.includes(a.id))?.definition,
     activity:active,latestInstruction:request?.directive||interruption(request?.speech||''),
     commitment:a.task,route:a.plan,variation:s.retry,direction:short(s.direction,800),
     voices,heard:heard.length?heard:undefined,
-    notes:short(s.notes,1800),pinned:short(a.pins,2000),recall:c?[]:recall(a).map(f=>({text:factText(s,f),turn:f.turn})),sitting:a.seated,turn:s.turn,position:[a.x,a.y],movement:remaining(a,s),
-    directlyAddressed:direct,nearby,objects:seen,history:c&&!c.on.history?[]:a.memory.slice(c?-32:-12).map(({id,pov,...e})=>({...e,previousPOV:pov&&pov!==mainId(s)?pov:undefined,
+    notes:short(s.notes,1800),pinned:short(a.pins,2000),recall:c?[]:recall(a).map(f=>({text:factText(s,f),turn:f.turn})),sitting:a.seated,turn:s.turn,movement:remaining(a,s),
+    directlyAddressed:direct,nearby,...surroundings(s,a,c),history:c&&!c.on.history?[]:a.memory.slice(c?-32:-12).map(({id,pov,...e})=>({...e,previousPOV:pov&&pov!==mainId(s)?pov:undefined,
       name:s.people[e.from]?identity(s,s.people[e.from]):e.name,text:short(eventText(s,{...e,pov}),1300)})),
     allowedEffects:check&&!a.locked.effects?Object.entries(s.catalog.effects).map(([id,v])=>[id,v.desc]):[]};
   if(!c||c.on.activity)view.activeActions=activityList(s,a);

@@ -83,10 +83,7 @@ function fit(system,template,data,budget,custom,v2){
     input=render();
     // Keep the current request, the pair state, the route and the newest
     // exchange even in a small window. Trim distant objects first.
-    const [x,y]=view.position;
-    const dist=o=>{const [i,j]=o.ref.split(',').map(Number);return Math.abs(i-x)+Math.abs(j-y)};
-    const priority=o=>o.verbs?.length||['chair','table','sofa'].includes(o.kind)?0:1;
-    view.objects.sort((a,b)=>priority(a)-priority(b)||dist(a)-dist(b));
+    // Preserve the same nearest-first order used by the map context.
     for(const [key,keep,oldest] of [['objects',12],['actionCatalog',8],['allowedEffects',12],['history',4,true],['recall',2],['roomGuide',0],['objects',4],['history',2,true],['recall',0],['actionCatalog',1],['allowedEffects',1]]){
       const list=view[key];
       while(cost()>budget&&list?.length>keep){

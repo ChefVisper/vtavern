@@ -48,6 +48,7 @@ function controls(c){
   const needs=nums(['threshold','speed'])+'<p>Enable each need separately. Set points gained per game hour. Higher scores mean greater discomfort.</p>'+
     Object.keys(rates).map(k=>'<div class="vRate">'+check(k,switches[k],c.flags[k])+input('rate_'+k,'Per hour',c.rates[k])+'</div>').join('');
   const blocks='<p>Switch context and behavior on or off. Arrows change instruction order. Edit with the pencil. Core rules and the output format stay fixed.</p>'+
+    '<p>Location &amp; zones separates the current tile from travel plans. Visual context controls all three map layers. Items are visible props, Ground blocks describe nearby terrain and Structure blocks include walls, windows and door states. Inventory covers carried items.</p>'+
     fold('Core rules · locked','<p>'+esc(core)+'</p>')+'<div id="vBlocks">'+c.blocks.map(block).join('')+'</div>'+
     button('add','+ Custom block')+fold('Output · locked','<p>'+esc(contract)+'</p>')+
     fold('Template variables','<p>Use inside editable blocks. Templates expand in the scene message after filtering.</p><code>'+variables.map(v=>'{{'+v+'}}').join(' ')+'</code>');
