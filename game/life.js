@@ -1,3 +1,4 @@
+import {traitRows,meaning,setTrait,shiftCustom} from './traits.js';
 import {clamp,clean,rates,kinds,personality} from './director.js';
 import {record,distance,tile,relation} from './world.js';
 import {sees} from './vision.js';
@@ -25,6 +26,7 @@ export function updateNeeds(s,actors,c){
     const asleep=a.lying||a.effects.some(e=>e.id==='sleep');
     const alone=c.flags.privacy&&!actors.some(b=>a!==b&&distance(a,b)<4);
     const exposed=c.on.weather&&c.flags.climateEffects&&!zoneAt(s,a)&&['storm','rain','snow'].includes(weather(s,c));
+    for(const {id,d,value} of traitRows(s,a,'needs'))if(d.rate)setTrait(a,'needs',id,value+dt*d.rate);
     for(const k in rates){
       if(!c.flags[k])continue;
       const recovering=asleep&&['fatigue','stress','discomfort'].includes(k)||k==='privacy'&&alone||k==='discomfort'&&a.seated;
@@ -123,7 +125,13 @@ export function sceneV2(s,a,c,v){
   if(!on.activity){delete v.currentAction;delete v.activity;delete v.route;delete v.commitment}
   if(!on.intentions){delete v.self.goal;delete v.self.motivation;delete v.commitment}
   else if(life.intent)v.intention=life.intent;
-  if(on.dna)v.personality=personality(a,c);
+  if(on.dna){
+    v.personality=personality(a,c,v.dna={});
+    for(const {d,value} of traitRows(s,a,'dna')){
+      v.dna[d.name]=value;
+      (v.dnaGuide??={})[d.name]=meaning(d);
+    }
+  }
   if(!on.history)delete v.performance;
   if(!flags.effects)v.allowedEffects=[];
   if(!on.activity&&v.turnFocus.startsWith('Advance the shared'))v.turnFocus='Respond naturally.';
@@ -131,8 +139,17 @@ export function sceneV2(s,a,c,v){
   if(!on.memory||!flags.pinned)delete v.pinned;
   v.history=on.history?take(v.history.filter(e=>audible(e.kind)?on.hearing:on.vision).reverse(),c.historySize).reverse():[];
   v.recall=memories(s,a,c,v);
-  const needs=urgent(a,c);
-  if(needs.length)v.needs=Object.fromEntries(needs.map(([k,n])=>[k,Math.round(n)]));
+  if(on.needs){
+    const scores=Object.entries(rates).filter(([k])=>flags[k]).map(([k])=>[k,life.needs?.[k]??20]);
+    for(const {d,value} of traitRows(s,a,'needs')){
+      scores.push([d.name,value]);
+      (v.needGuide??={})[d.name]=meaning(d);
+    }
+    if(scores.length){
+      v.needs=Object.fromEntries(scores.sort((u,w)=>w[1]-u[1]).map(([k,n])=>[k,Math.round(n*100)/100]));
+      v.urgentAt=c.threshold;
+    }
+  }
   v.routine=routine(s,a,c);
   if(on.weather)v.weather=weather(s,c);
   if(on.inventory&&bag(a).length)v.inventory=bag(a).slice();
@@ -151,6 +168,8 @@ export function sceneV2(s,a,c,v){
 export function proposal(v,c,view){
   const {on,flags}=c,out={};
   if(on.memory&&flags.journal&&flags.rumor&&flags.gossip&&v.shareRumor===true)out.shareRumor=true;
+  if(on.needs&&view.needGuide&&v.needChanges)out.needChanges=Object.fromEntries(Object.keys(view.needGuide)
+    .filter(k=>Number.isInteger(v.needChanges[k])).map(k=>[k,v.needChanges[k]]));
   if(on.thoughts)out.thought=clean(v.thought,300);
   if(on.intentions&&['continue','change','pause','abandon','resume'].includes(v.intention?.decision)){
     out.intention={decision:v.intention.decision,goal:clean(v.intention.goal),next:clean(v.intention.next),private:clean(v.intention.private)};
@@ -163,6 +182,7 @@ export function proposal(v,c,view){
   return out;
 }
 export function learn(s,a,c,d,sources,place){
+  if(c.on.needs&&d.needChanges)shiftCustom(s,a,'needs',d.needChanges);
   if(!d.thought&&!d.memory&&!d.intention)return;
   const life=a.life??={};
   if(c.on.thoughts&&d.thought){

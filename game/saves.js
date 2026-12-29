@@ -95,6 +95,7 @@ export function upgrade(s){
     s.catalog.clothes={...newWorld().catalog.clothes,...s.catalog.clothes};
     s.world='inn';s.notes='';s.version=2;
   }
+  for(const k of ['needs','dna','feelings'])s.catalog[k]??={};
   s.catalog.actions??=initialActions();
   s.catalog.actions.brushTeeth??=initialActions().brushTeeth;
   const names=new Set(Object.values(s.catalog.clothes).map(o=>o.name.toLowerCase()));

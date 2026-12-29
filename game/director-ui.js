@@ -1,3 +1,5 @@
+import {traitRows,setTrait,meaning} from './traits.js';
+import {dimensions} from './world.js';
 import {drafts} from './drafting.js';
 import {prefKey,settings,preset,limits,rates,switches,kinds,axes,baseDNA,clamp} from './director.js';
 import {variables,core,contract} from './composer.js';
@@ -165,7 +167,10 @@ export function characterEditor(s,a,c,{form,finish,playing,config}){
   const life=a.life||{};
   const dna=Object.entries(axes).map(([k,[low,high]])=>'<label class="vAxis">'+esc(k)+'<output>'+baseDNA(a,k)+'</output>'+
     '<input data-key="dna_'+k+'" type="range" min="0" max="100" value="'+baseDNA(a,k)+'"><small>'+low+' ↔ '+high+'</small></label>').join('');
-  const levels=grid(Object.keys(rates).map(k=>input('need_'+k,switches[k],Math.round(life.needs?.[k]??20))).join(''));
+  const pressures={hunger:'Seek food',thirst:'Find a drink',fatigue:'Rest or sleep',hygiene:'Wash up',loneliness:'Find company',boredom:'Seek stimulation',bladder:'Find a toilet',discomfort:'Sit or rest',stress:'Seek relief',privacy:'Find solitude'};
+  const extras=kind=>traitRows(s,a,kind,undefined,true).map(({id,d,value,enabled})=>
+    '<div class="vSlot">'+grid(input('value_'+id,d.name,Math.round(value))+check('on_'+id,'Enabled',enabled))+'<small>'+esc(meaning(d))+'</small></div>').join('');
+  const levels=grid(Object.keys(rates).map(k=>'<div>'+input('need_'+k,switches[k],Math.round(life.needs?.[k]??20))+'<small>'+esc(pressures[k])+' · '+(c.flags[k]?'+'+c.rates[k]+'/h':'off')+'</small></div>').join(''));
   const options=Object.fromEntries(zones(s,a.node).map(r=>[r.name,r.name]));
   const rows=(life.schedule||[]).concat({}).map((r,i)=>'<div class="vSlot">'+text('task'+i,'Activity',r.task,100)+
     grid(input('start'+i,'From hour',r.start??8,0,23)+input('end'+i,'Until',r.end??10,0,24))+
@@ -180,7 +185,8 @@ export function characterEditor(s,a,c,{form,finish,playing,config}){
   const intent=life.intent||{};
   form(a.name+' · V2','UserRound','<div id="life">'+
     '<div class="vHero"><strong>'+esc(a.name)+'</strong><p>'+esc(life.intent?.goal||a.goal||'No current goal')+'</p><small>'+bag(a).length+' items · '+(life.memories?.length||0)+' memories · '+(life.thoughts?.length||0)+' thoughts</small></div>'+
-    fold('Personality DNA',dna,true)+fold('Needs · current pressure',levels)+
+    fold('Personality DNA',hint('dna')+'<p>0 favors the left behavior. 100 favors the right. The model sees each effective score after enabled perk, mood and condition modifiers. Add custom axes from Mind.</p>'+dna+extras('dna'),true)+
+    fold('Needs · current pressure',hint('needs')+'<p>0 is satisfied and 100 is urgent. All enabled pressures reach the model in priority order. 65 ranks above 64, but similar values may lead to the same choice. At '+c.threshold+' the need becomes urgent. Local routine actions can address supported needs when enabled. Rates scale with game time and speed. Add custom needs from Mind.</p>'+levels+extras('needs'))+
     fold('Personal intentions',hint('intentions')+'<p>Long is a lasting principle. The model weighs it against the current goal. It can change or abandon the short plan but cannot replace this principle.</p>'+
       text('long','Long · guiding principle',intent.long,300)+text('goal','Short-term goal',intent.goal)+text('next','Next step',intent.next)+text('private','Hidden motive',intent.private)+check('paused','Pause initiative',intent.paused)+draft('intentions'))+
     fold('Daily routine','<p>24-hour time. Overnight ranges are supported. Clear an activity to remove it. First match wins.</p>'+rows)+
@@ -212,8 +218,13 @@ export function characterEditor(s,a,c,{form,finish,playing,config}){
       });
       a.life=life;life.schedule=schedule;
       life.intent={long:d.long,goal:d.goal,next:d.next,private:d.private,paused:d.paused};
-      life.dna=Object.fromEntries(Object.keys(axes).map(k=>[k,+d['dna_'+k]]));
-      life.needs=Object.fromEntries(Object.keys(rates).map(k=>[k,d['need_'+k]]));
+      life.dna={...life.dna,...Object.fromEntries(Object.keys(axes).map(k=>[k,+d['dna_'+k]]))};
+      life.needs??={};
+      for(const k in rates)if(Math.round(life.needs[k])!==d['need_'+k])life.needs[k]=d['need_'+k];
+      for(const kind of ['needs','dna'])for(const {id,value,enabled} of traitRows(s,a,kind,undefined,true)){
+        if(d['value_'+id]!==Math.round(value)||enabled!==d['on_'+id])
+          setTrait(a,kind,id,d['value_'+id]===Math.round(value)?value:d['value_'+id],undefined,d['on_'+id]);
+      }
       life.thoughts=(life.thoughts||[]).flatMap((t,i)=>d['drop'+i]||!d['t'+i]?[]:[{...t,text:d['t'+i],enabled:d['show'+i]}]);
       if(d.thought){
         life.thoughts.push({turn:s.turn,at:s.sequence,text:d.thought,enabled:true});
@@ -238,4 +249,37 @@ export function characterEditor(s,a,c,{form,finish,playing,config}){
     memory:{note:'event or claim to remember',kind:kinds.join('|'),importance:75,confidence:90}
   });
   for(const el of list(document,'#life input[type=range]'))el.oninput=()=>el.previousElementSibling.value=el.value;
+}
+
+export function traitEditor(s,a,kind,target,{form,config,shared,finish},id=''){
+  const rows=traitRows(s,a,kind,target,true);
+  const title={needs:'Needs',dna:'Personality DNA',feelings:'Feelings toward '+s.people[target]?.name}[kind];
+  const {d,value,enabled}=rows.find(r=>r.id===id)||{d:{initial:kind==='needs'?20:50},enabled:true};
+  const choose=select('custom','Choose a definition',{'':'+ New custom entry',...Object.fromEntries(rows.map(r=>[r.id,r.d.name+' · '+Math.round(r.value)+(r.d.global?' · Global':'')]))},id);
+  const explain={needs:'Pressure rises with game time. The model can adjust custom needs by up to 5 per decision based on events.',
+    dna:'Describe both ends of a stable tendency. The model weighs the score when choosing how to respond.',
+    feelings:'This score shapes the way this person treats the selected character. AI changes are limited to 5 per decision. Relationship locks also protect custom feelings.'};
+  form(a.name+' · '+title,'UserRound','<div id="life">'+choose+'<p>'+explain[kind]+'</p>'+
+    text('name','Name',d.name,40)+text('desc','Meaning and effect on decisions',d.desc,240)+
+    grid(text('low','At 0',d.low,90)+text('high','At 100',d.high,90))+
+    grid(input('initial','Starting score',d.initial)+input('value','Current score',Math.round(value??d.initial)))+
+    (kind==='needs'?input('rate','Pressure gained per game hour',d.rate??0):'')+
+    check('on','Enabled here',enabled)+check('global','Global definition',d.global)+
+    '<small>The definition applies to this story. Global also shares it across stories on this device. Current scores and switches are always individual.</small>'+
+    draft(kind)+'</div>',()=>{
+      const x=read(document.querySelector('#life'));
+      const reserved=[...dimensions,...Object.keys(rates),...Object.keys(axes),...Object.getOwnPropertyNames(Object.prototype)];
+      if(!x.name||!x.desc||!x.low||!x.high)throw Error('Add a name, a description and both endpoints.');
+      if(reserved.some(t=>t.toLowerCase()===x.name.toLowerCase()))throw Error('Choose a different name. This one is built in.');
+      const key=id||crypto.randomUUID();
+      const def={name:x.name,desc:x.desc,low:x.low,high:x.high,initial:x.initial};
+      if(kind==='needs')def.rate=x.rate;
+      shared.set(s,kind,key,def,x.global);
+      setTrait(a,kind,key,x.value,target,x.on);
+      finish();
+    });
+  const root=document.querySelector('#life');
+  root.querySelector('[data-key=custom]').onchange=e=>traitEditor(s,a,kind,target,{form,config,shared,finish},e.target.value);
+  drafts(root,config,a,{[kind]:{name:'short unique name',desc:'influence on decisions',low:'behavior at 0',high:'behavior at 100',
+    initial:50,value:50,...(kind==='needs'?{rate:3}:{})}});
 }

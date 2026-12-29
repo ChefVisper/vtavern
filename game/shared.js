@@ -1,11 +1,14 @@
+import {traitKinds} from './traits.js';
 // Share definitions only. Actor assignments, timers, drafts and ongoing
 // interactions belong to their story. A local definition can be shadowed
 // by the same ID (e.g. a starter perk) until sharing is turned off.
 const storageKey='vtavern:global:1';
-const kinds=['perks','effects','actions','clothes'];
+const kinds=['perks','effects','actions','clothes',...traitKinds];
 const normalize=s=>s.trim().toLocaleLowerCase('tr').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replaceAll('ı','i');
 const plain=({global,local,...data})=>data;
 function inUse(s,kind,id){
+  if(traitKinds.includes(kind))return Object.values(s.people).some(a=>a.life?.[kind]?.[id]!=null||
+    kind==='feelings'&&Object.values(a.life?.feelings||{}).some(v=>v[id]!=null));
   if(kind==='clothes')return Object.values(s.people).some(a=>Object.values(a.gear).includes(id));
   return kind!=='actions'&&Object.values(s.people).some(a=>a[kind].some(o=>o.id===id));
 }
@@ -22,7 +25,7 @@ export class SharedCatalog{
     let shared;
     try{shared=this.read()}catch{return s}
     for(const kind of kinds){
-      const defs=s.catalog[kind],globals=shared[kind];
+      const defs=s.catalog[kind]??={},globals=shared[kind];
       // Clean up a withdrawn import, preserving any character references.
       for(const [id,o] of Object.entries(defs)){
         if(!o.global)continue;
@@ -47,7 +50,7 @@ export class SharedCatalog{
     const catalog={...s.catalog};
     for(const kind of kinds){
       const local={};
-      for(const [id,o] of Object.entries(catalog[kind])){
+      for(const [id,o] of Object.entries(catalog[kind]||{})){
         if(!o.global)local[id]=o;
         else if(o.local)local[id]=o.local;
         else if(inUse(s,kind,id))local[id]=o;
@@ -58,7 +61,7 @@ export class SharedCatalog{
   }
   set(s,kind,id,definition,enabled){
     if(!kinds.includes(kind))throw Error('This catalog stays local.');
-    const defs=s.catalog[kind],old=defs[id],data=plain(definition);
+    const defs=s.catalog[kind]??={},old=defs[id],data=plain(definition);
     if(kind==='clothes'&&old&&old.slot!==data.slot&&(enabled||old.global))throw Error('Create another entry to change the slot of a shared garment.');
     if(duplicate(defs,id,data.name))throw Error('That name is already in this catalog.');
     if(!enabled&&!old?.global){defs[id]=data;return}

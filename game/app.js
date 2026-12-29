@@ -1,3 +1,5 @@
+import {traitEditor} from './director-ui.js';
+import {traitRows,meaning} from './traits.js';
 import {live,visibleToUser,readerLog,visibleLog} from './perspective.js';
 import {outfit} from './appearance.js';
 import {directorEditor,characterEditor,loadDirector} from './director-ui.js';
@@ -899,6 +901,10 @@ function handle(action){
     case 'editdef':return editDefinition(id,k);
     case 'entry':return editEntry(id,k,v);
     case 'remove':return removeEntry(id,k,v);
+    case 'trait':return traitEditor(state,state.people[id],k,v,{form,config,shared:archive.shared,finish(){
+      commit();profile(id,1);
+      if(v){const sel=$('[name=other]');sel.value=v;sel.onchange()}
+    }});
     case 'life':return characterEditor(state,state.people[id],director,{form,config,playing:!editing,finish(){commit();profile(id,1)}});
     case 'edit':return editPerson(id,k);
     case 'lock':{
@@ -1030,7 +1036,8 @@ function profile(id,tab=0){
     }
   } else if(tab===1){
     const partners=state.order.filter(v=>v!==id).map(v=>[v,identity(state,state.people[v])]);
-    html=(activeDirector()?row(btn('life:'+id,'V2 · Personality, life & inventory','primary')):'')+
+    html=(activeDirector()?row(btn('life:'+id,'V2 · Personality, life & inventory','primary'))+
+      row(btn('trait:'+id+':needs','Custom needs')+btn('trait:'+id+':dna','Custom DNA')):'')+
       row('<h3 class="grow">'+esc(a.mood)+'</h3>'+btn('edit:'+id+':mind',icon('Pencil',16)+' Edit'))+
       '<h3>Goal</h3>'+sub(esc(a.goal||'Not set'))+(a.plan?sub('On the way · '+esc(a.plan.room||objects[a.plan.object]||state.people[a.plan.target]?.name||a.plan.action)):'')+
       '<h3>Motivation</h3>'+sub(esc(a.motivation||'Not set'))+
@@ -1065,6 +1072,8 @@ function profile(id,tab=0){
       $('#bonds').innerHTML=dimensions.map((name,i)=>'<div class="meter"><span>'+name+'</span>'+
         '<input aria-label="'+name+'" type="range" min="0" max="100" value="'+values[i]+'">'+
         '<input aria-label="'+name+' value" type="number" min="0" max="100" value="'+values[i]+'"></div>').join('')+
+        (activeDirector()?traitRows(state,a,'feelings',other,true).map(({d,value,enabled})=>'<p><strong>'+esc(d.name)+' · '+value+(enabled?'':' · Off')+'</strong><br><small>'+esc(meaning(d))+'</small></p>').join('')+
+          row(btn('trait:'+id+':feelings:'+other,'Custom feelings'))+sub('0 = absent, 100 = intense. Friendship drives warmth, Trust encourages disclosure, Respect favors deference, Attraction draws interest, Fear encourages caution, Resentment drives resistance and Familiarity signals shared history. V2 sends scores for seen and heard people when Relationships is on.'):'')+
         row(check('Lock this relationship','bondLock',a.locked[key]))+
         sub('Changes save immediately. These values guide how this character speaks to and acts around the selected person. The reverse relationship is separate.');
       for(const [i,el] of [...panel.querySelectorAll('.meter')].entries()){

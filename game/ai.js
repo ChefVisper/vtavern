@@ -1,3 +1,4 @@
+import {traitRows,meaning} from './traits.js';
 import {narrator,fixNarration,godKnowledge} from './perspective.js';
 import {deliveredRequest} from './schedule.js';
 import {proposal,sceneV2} from './life.js';
@@ -32,9 +33,11 @@ function card(s,a){
     conditions:a.effects.map(e=>({meaning:c.effects[e.id].desc,remaining:e.left})),
     outfit:outfit(s,a,true)};
 }
-function feelings(a,id){
+function feelings(s,a,id,c){
   const scores=relation(a,id);
-  return {attitude:Object.fromEntries(dimensions.map((k,i)=>[k,scores[i]])),disposition:socialCues(scores)};
+  const attitude=Object.fromEntries(dimensions.map((k,i)=>[k,scores[i]]));
+  if(c)for(const {d,value} of traitRows(s,a,'feelings',id))attitude[d.name]=value;
+  return {attitude,disposition:socialCues(scores)};
 }
 export function perception(s,a,asked,check,director){
   const c=director?.version===2?director:null;
@@ -44,7 +47,7 @@ export function perception(s,a,asked,check,director){
     id:b.id,name:identity(s,b),x:b.x,y:b.y,distance:distance(a,b),sitting:b.seated,lying:!!b.lying,
     facing:b.facing,sideSeen:sideOf(b,a),faceVisible:seesFace(s,a,b),
     characterDescription:b.publicCard&&(!c||c.on.identity)?biography(s,b):undefined,
-    ...(c&&!c.on.relations?{}:feelings(a,b.id)),
+    ...(c&&!c.on.relations?{}:feelings(s,a,b.id,c)),
     visible:b.perks.filter(p=>s.catalog.perks[p.id].body).map(p=>s.catalog.perks[p.id].name),
     clothing:outfit(s,b)
   }));
@@ -77,7 +80,7 @@ export function perception(s,a,asked,check,director){
   const request=pending&&{from:pending.from,speech:pending.speech,actions:pending.actions,directive:pending.directive,room:pending.room};
   const voices=!hear?[]:[...new Set([...(request?.speech?[request.from]:[]),...a.memory.filter(e=>e.kind==='say'&&e.turn===s.turn&&e.from!==a.id&&s.people[e.from]).map(e=>e.from)])];
   const heard=voices.filter(id=>s.people[id]&&!nearby.some(b=>b.id===id)).map(id=>({
-    id,name:identity(s,s.people[id]),...(c&&!c.on.relations?{}:feelings(a,id))
+    id,name:identity(s,s.people[id]),...(c&&!c.on.relations?{}:feelings(s,a,id,c))
   }));
   const rooms=zones(s);
   const hint=request&&matchAction(s,[request.actions,request.speech].join(' '));
@@ -125,6 +128,9 @@ export function perception(s,a,asked,check,director){
     view.continueScene=true;
     view.performance='Give one fresh, observable beat. Dialogue is optional.';
   }
+  if(c?.on.relations)for(const d of Object.values(s.catalog.feelings||{})){
+    if([...nearby,...heard].some(b=>Object.hasOwn(b.attitude,d.name)))(view.feelingGuide??={})[d.name]=meaning(d);
+  }
   return c?sceneV2(s,a,c,view):view;
 }
 export async function choose(config,s,a,asked,check,signal){
@@ -164,6 +170,11 @@ export async function choose(config,s,a,asked,check,signal){
       return {...plan,action:'wait',rejection:'Missing item or recipient'};
   }
   if(s.options.rp)for(const part of plan.parts)if(part.kind==='act')part.text=fixNarration(s,a,part.text);
+  const other=resolve(v.relationship?.target);
+  if((!c||c.on.relations&&c.flags.bonds)&&present(other)&&v.relationship?.delta){
+    const delta=Object.fromEntries(Object.keys(view.nearby.find(b=>b.id===other).attitude).filter(k=>Number.isInteger(v.relationship.delta[k])).map(k=>[k,v.relationship.delta[k]]));
+    plan.relationship={target:other,delta,...(c&&short(v.relationship.reason)?{reason:short(v.relationship.reason,180)}:{})};
+  }
   const face=short(v.facing,12).toUpperCase();
   if(Object.hasOwn(bearings,face))plan.facing=face;
   const source=target?s.people[target]:null;
@@ -213,11 +224,6 @@ export async function choose(config,s,a,asked,check,signal){
       }
       [plan.x,plan.y]=obj.ref.split(',').map(Number);plan.object=obj.kind;
     }
-  }
-  const other=resolve(v.relationship?.target);
-  if((!c||c.on.relations&&c.flags.bonds)&&present(other)&&v.relationship?.delta){
-    const delta=Object.fromEntries(dimensions.filter(k=>Number.isInteger(v.relationship.delta[k])).map(k=>[k,v.relationship.delta[k]]));
-    plan.relationship={target:other,delta};
   }
   return plan;
 }

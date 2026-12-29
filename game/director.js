@@ -76,7 +76,7 @@ export function preset(name){
   }else if(name==='fast')Object.assign(c,{mode:'economy',input:3300,output:384,recall:280,historySize:430,detail:20});
   return settings(c);
 }
-export function personality(a,c){
+export function personality(a,c,values={}){
   const out=[];
   for(const [key,pair] of Object.entries(axes)){
     let n=clamp(baseDNA(a,key));
@@ -90,6 +90,7 @@ export function personality(a,c){
       if(key==='confidence'&&a.effects.some(e=>e.id==='drunk'))n+=25;
       if(key==='talkativeness'&&a.effects.some(e=>e.id==='tired'))n-=25;
     }
+    values[key]=n=clamp(n);
     if(Math.abs(n-50)>=15)out.push((Math.abs(n-50)>=35?'Strongly: ':'')+pair[Number(n>50)]);
   }
   return out;

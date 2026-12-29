@@ -5,7 +5,7 @@ export const contract=baseContract+' A silent turn may return {"action":"wait"}.
 export const variables=['char','user','personality','location','time','weather','visible_characters','heard_events','relationships','memories','inventory','needs','intentions','current_action','available_actions'];
 const variablePattern=/\{\{([a-z_]+)\}\}/g;
 function fields(v){
-  return {char:v.self.name,user:v.perspective.name,personality:v.personality,location:v.place,time:v.clock.time,weather:v.weather,
+  return {char:v.self.name,user:v.perspective.name,personality:v.dna,location:v.place,time:v.clock.time,weather:v.weather,
     visible_characters:v.nearby.map(b=>b.name),heard_events:[v.request?.speech,...v.history.filter(e=>['sound','say'].includes(e.kind)).map(e=>e.text)].filter(Boolean),
     relationships:[...v.nearby,...v.heard||[]].filter(b=>b.attitude).map(b=>[b.name,b.attitude]),
     memories:v.recall,inventory:v.inventory,needs:v.needs,intentions:v.intention||v.self.goal,
@@ -14,7 +14,7 @@ function fields(v){
 export function compose(c,v){
   const {on,flags}=c;
   const lines=[core],templates=[];
-  const active={dna:v.personality?.length,needs:v.needs,routines:v.routine,inventory:v.inventory,weather:v.weather,
+  const active={dna:v.dna,needs:v.needs,routines:v.routine,inventory:v.inventory,weather:v.weather,
     relations:v.nearby.length||v.heard?.length,history:v.history.length,memory:v.recall.length||v.pinned,
     hearing:v.heard?.length||v.request?.speech||v.history.some(e=>['say','sound'].includes(e.kind)),
     vision:v.nearby.length||v.objects.length||v.request?.actions,activity:v.activity||v.route||v.cooking};
@@ -34,7 +34,9 @@ export function compose(c,v){
   lines.push('Commands: '+commands.join('; ')+'. Use listed IDs only. Set accept false to decline.');
   if(flags.mood)lines.push('Optional mood.');
   if(v.allowedEffects.length)lines.push('Optional effect ID from allowedEffects.');
-  if(on.relations&&flags.bonds&&v.nearby.length)lines.push('Optional relationship:{target,delta:{Trust:1}}. Use attitude keys, -5 to +5.');
+  if(v.dna||v.needs||v.feelingGuide)lines.push('Weight choices by exact 0–100 scores. DNA biases behavior, attitude is directed at that person, needs are pressures ranked highest first. Prioritize scores at or above urgentAt. Follow each guide.');
+  if(v.needGuide)lines.push('Optional needChanges:{customName:integer} for changes caused by this scene, only needGuide keys, -5 to +5.');
+  if(on.relations&&flags.bonds&&v.nearby.length)lines.push('Optional relationship:{target,delta:{Trust:1},reason:"short observable cause"}. Use attitude keys, -5 to +5.');
   if(v.intention?.long)lines.push('Use intention.long as a lasting guiding principle when deciding. Only revise short plans.');
   if(v.recall.length)lines.push('Importance measures salience, confidence measures belief. Treat confidence below 50 as uncertain. Never treat a rumor as witnessed fact.');
   if(on.thoughts)lines.push('Optional thought string is private, never part of beat or say.');

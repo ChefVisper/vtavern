@@ -1,3 +1,4 @@
+import {shiftCustom} from './traits.js';
 import {sees} from './vision.js';
 import {dimensions,relation} from './world.js';
 
@@ -53,7 +54,7 @@ export function shiftBond(s,a,change){
     if(next!==values[i]){values[i]=next;applied=true}
   }
   if(applied)a.relations[other.id]=values;
-  return applied;
+  return shiftCustom(s,a,'feelings',change.delta,other.id)||applied;
 }
 // Action-first model output. Legacy mixed replies use the same grammar
 // as the composer, including silent passages without quotation marks.

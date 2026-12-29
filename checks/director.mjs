@@ -294,3 +294,44 @@ test('long principles survive plan changes, recall weights confidence, private s
     assert.equal(v.previousThought,'Visible to self');
   }
 });
+
+import {SharedCatalog} from '../game/shared.js';
+import {traitRows,setTrait} from '../game/traits.js';
+import {shiftBond} from '../game/roleplay.js';
+test('global definitions share meaning without copying personal scores, V2 sends exact pressures below threshold',()=>{
+  const {s,alice,p}=setup(),c=options({threshold:80});
+  let data;
+  const shared=new SharedCatalog({getItem:()=>data,setItem:(_,d)=>data=d});
+  const definition={name:'Sunlight',desc:'Look for windows',initial:10,low:'Stay inside',high:'Seek sunshine',rate:4};
+  shared.set(s,'needs','sun',definition,true);
+  setTrait(alice,'needs','sun',31);
+  alice.life.needs.hunger=64;
+  assert.equal(scene(s,c).needs.hunger,64);
+  alice.life.needs.hunger=65;
+  assert.equal(scene(s,c).needs.hunger,65);
+  s.time.step=60;updateNeeds(s,[alice],c);
+  assert.equal(scene(s,c).needs.Sunlight,35);
+  assert.equal(scene(s,c,p).needs.Sunlight,10);
+  const another=shared.apply(newWorld('home'));
+  assert.equal(traitRows(another,another.people.alice,'needs')[0].value,10);
+  setTrait(alice,'needs','sun',35,undefined,false);
+  assert.ok(!scene(s,c).needGuide);
+  assert.equal(scene(s,off('needs')).needs,undefined);
+});
+test('custom DNA, directed feelings and pressure changes reach the model and obey bounds, locks and modules',async t=>{
+  const {s,alice,p}=setup(),c=options();
+  for(const [kind,name] of Object.entries({dna:'Bravery',feelings:'Admiration',needs:'Sunlight'}))
+    s.catalog[kind][kind]={name,desc:'Influence '+name,low:'low',high:'high',initial:51};
+  mock(t,{action:'wait',needChanges:{Sunlight:60,hunger:50},relationship:{target:'p',delta:{Admiration:15,Trust:1},reason:'A flower'}});
+  const d=await model(c)(s,alice,true,true);
+  assert.equal(scene(s,c).dna.Bravery,51);
+  assert.equal(d.relationship.reason,'A flower');
+  shiftBond(s,alice,d.relationship);learn(s,alice,c,d,[]);
+  assert.equal(scene(s,c).nearby.find(b=>b.id==='p').attitude.Admiration,56);
+  assert.equal(scene(s,c,p).nearby.find(b=>b.id==='alice').attitude.Admiration,51);
+  assert.equal(scene(s,c).needs.Sunlight,56);
+  assert.equal(scene(s,c).needs.hunger,20);
+  alice.locked['bond:p']=true;
+  assert.equal(shiftBond(s,alice,d.relationship),false);
+  assert.doesNotMatch(JSON.stringify(scene(s,off('dna','needs','relations'))),/Bravery|Admiration|Sunlight/);
+});

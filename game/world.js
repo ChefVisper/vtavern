@@ -136,7 +136,7 @@ function catalog(){
     ['cap','Felt hat','head','Wide brim.'],['glove','Gloves','hands','Wool-lined leather.'],
     ['ring','Signet ring','ring','Engraved with a bird.']
   ]) clothes[id]={name,slot,desc,color:'#d9bd94'};
-  return {perks,effects,clothes:{...clothes,...extraClothes()},actions:initialActions()};
+  return {needs:{},dna:{},feelings:{},perks,effects,clothes:{...clothes,...extraClothes()},actions:initialActions()};
 }
 export function person(id,name,x,y,node,look,raw,goal,perks=[],mood='Calm'){
   return {id,name,x,y,node,look,raw,goal,mood,facing:'S',publicCard:true,age:'',height:'',weight:'',motivation:'',include:true,
