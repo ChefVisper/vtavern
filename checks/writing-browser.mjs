@@ -66,6 +66,34 @@ try{
     }
     await click('ongoing');await click('stopOne:0');await click('close');
     assert.match(await page.innerText('#activity'),/Dancing/);
+    const calls=[];
+    await page.route('https://generativelanguage.googleapis.com/**',r=>{
+      const body=r.request().postDataJSON(),data=JSON.parse(body.messages[1].content);
+      if(!data.self)return r.fulfill({json:{choices:[{message:{content:'nods. "Wait."'}}]}});
+      calls.push(body);
+      if(calls.length===1)return r.fulfill({status:400,json:{error:{status:'INVALID_ARGUMENT',message:'Unsupported thinkingConfig.thinkingLevel'}}});
+      return r.fulfill({json:{choices:[{message:{content:JSON.stringify({action:'wait',beat:'You wave.',say:'Here I am.'})}}]}});
+    });
+    await click('settings');await page.selectOption('[name=provider]','gemini');
+    await page.fill('[name=model]','gemini-4');await page.fill('[name=key]','fake');
+    await page.selectOption('[name=effort]','high');await page.uncheck('[name=chatActions]');
+    await click('settingsTab:hearing');await page.selectOption('[name=hearing]','all');await close();
+    for(const id of ['alice','p']){
+      await click('person:'+id);await click('main:'+id);await click('control:'+id);
+    }
+    assert.equal(await page.inputValue('#writer'),'');
+    await page.fill('#message','I walk to Alice.');await page.click('#chat .compose button');
+    assert.match(await page.innerText('#place'),/14 AP/);
+    await page.selectOption('#target','alice');await page.fill('#message','"Alice?"');
+    await page.click('#chat .compose button');await click('end');
+    await page.waitForSelector('#log :text("Here I am.")');
+    assert.equal(calls.length,2);assert.equal(calls[0].reasoning_effort,'high');assert.equal(calls[1].reasoning_effort,undefined);
+    const scene=JSON.parse(calls[1].messages[1].content);
+    assert.equal(scene.self.id,'alice');assert.equal(scene.narration.person,3);assert.equal(scene.perspective.mainCharacter,'p');
+    assert.match(await page.innerText('#log'),/Alice waves/);
+    assert.equal(await page.innerText('#turn strong'),'Turn 2');
+    await page.fill('#message','She suddenly...');await click('continueText');
+    await page.waitForFunction(()=>document.querySelector('#message').value==='She suddenly... nods. "Wait."');
     assert.ok(await fit());assert.deepEqual(errors,[]);await page.close();
     console.log('Writing and V2 editors passed at',width);
   }

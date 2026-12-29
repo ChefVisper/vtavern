@@ -30,20 +30,41 @@ function options(c,signal,body){
   if(body)headers['Content-Type']='application/json';
   return {signal,headers,method:body?'POST':'GET',body:body?JSON.stringify(body):undefined,credentials:'omit',redirect:'error'};
 }
+// Provider errors can quote entire private requests. Surface only a local
+// diagnosis and recognized option names, including Gemini's nested fields.
+function rejection(detail){
+  const text=detail.replace(/([a-z])([A-Z])/g,'$1_$2').toLowerCase();
+  if(/api[ _-]?key|unauthenticated|invalid credential|permission denied/.test(text))return 'credentials';
+  if(/quota|rate limit|insufficient credit/.test(text))return 'quota';
+  if(/safety|blocked|content.filter|policy violation/.test(text))return 'blocked';
+  if(/model.{0,90}(?:not found|does not exist|not available)|unknown model|invalid model/.test(text))return 'model';
+  if(/context[_ ](?:window|length|limit)|too many (?:input )?tokens|(?:input|prompt).{0,80}(?:too long|too large|exceeds|token limit)|maximum number of tokens allowed/.test(text))return 'context';
+  if(/unsupported|not support|not permitted|not allowed|unrecognized|unknown (?:name|field|parameter|argument)|extra_forbidden|only (?:the )?default|not available|invalid|must be|cannot be set/.test(text)){
+    if(/thinking[_ .]?(?:config|level|budget)|reasoning[_ .]?effort/.test(text))return 'reasoning_effort';
+    if(/stop_sequences?/.test(text))return 'stop';
+    const field=text.match(/\b(max_completion_tokens|max_tokens|temperature|top_p|top_k|min_p|repetition_penalty|frequency_penalty|presence_penalty|random_seed|seed|stop|reasoning|thinking)\b/);
+    if(field)return field[1];
+    if(/invalid[_ ]argument|argument.{0,12}invalid|invalid generation[_ ]config/.test(text))return 'parameters';
+  }
+  return '';
+}
+const diagnoses={
+  credentials:'Check your API key and access.',quota:'Check provider quota or credit.',
+  model:'Check the model ID and endpoint.',blocked:'The provider declined this request.',
+  context:'Input too long. Reduce context, history or memory limits.',
+  parameters:'Invalid generation options. Check Thinking effort and model parameters.'
+};
 async function json(url,init){
   const response=await fetch(url,init);
   if(!response.ok){
     const hint={400:'Check the model and parameters.',401:'Check your API key.',402:'Check provider credit.',403:'Check model access.',404:'Check the endpoint and model ID.',429:'Rate or quota limit reached.',502:'Provider gateway failed.',503:'Service unavailable.'};
-    // Only inspect known parameter names. Never echo server data or credentials.
     let rejected='';
     if(response.status===400||response.status===422){
-      const error=await response.json().catch(()=>null);
-      const detail=JSON.stringify(error?.error||error?.detail||error?.message||'').slice(0,5000);
-      if(/unsupported|not support|not permitted|not allowed|unrecognized|unknown (?:field|parameter|argument)|extra_forbidden|only (?:the )?default|not available|invalid (?:parameter|value)/i.test(detail)){
-        rejected=detail.match(/\b(max_completion_tokens|max_tokens|temperature|top_p|top_k|min_p|repetition_penalty|frequency_penalty|presence_penalty|random_seed|seed|stop|reasoning_effort|reasoning|thinking)\b/i)?.[0]?.toLowerCase()||'';
-      }
+      const raw=(await response.text().catch(()=>'')).slice(0,12000);
+      rejected=rejection(raw);
+      if(response.status===400&&/^(?:bad request|\{\})?$/i.test(raw.trim()))rejected='parameters';
     }
-    const hintText=rejected?'Check '+rejected+'.':hint[response.status]||'Request rejected.';
+    const hintText=diagnoses[rejected]||(rejected?'Check '+rejected+'.':hint[response.status]||'Request rejected.');
     throw Object.assign(Error('Provider HTTP '+response.status+' · '+hintText),{rejected});
   }
   const data=await response.json();
@@ -115,19 +136,51 @@ export function errorMessage(err){
   const msg=err?.message||'Request failed.';
   return msg.startsWith('Provider ')?msg:'AI_ERROR · '+msg.slice(0,200);
 }
-// One correction only, on an explicit rejection of a field we actually sent.
-// Timeouts, authentication, quotas, invalid outputs and server errors never retry.
-function correction(body,key){
-  if(!key||!Object.hasOwn(body,key))return;
+// Retry a rejected request at most once, without mutating the user's
+// settings. A smaller prompt is rebuilt from the same actor's filtered data.
+function correction(c,payload,key,system,roleplay,prose){
+  const {body,view}=payload;
+  if(!key||Object.hasOwn(diagnoses,key)&&key!=='parameters'&&key!=='context')return;
+  const gemini=c.provider==='gemini'||/gemini[-_ ]?4/i.test(c.model||'');
+  if(key==='context'&&(roleplay||prose)){
+    const compact=structuredClone(view);
+    if(roleplay){
+      compact.history=compact.history.slice(-3);
+      compact.recall=compact.recall.slice(0,2);
+      compact.objects=compact.objects.slice(0,6);
+      compact.actionCatalog=compact.actionCatalog.slice(0,4);
+      delete compact.roomGuide;
+      for(const b of compact.nearby)delete b.characterDescription;
+      const bio=compact.self.characterDescription;
+      if(bio)for(const field of ['description','personality','mannerisms','exampleDialogue']){
+        if(bio[field])bio[field]=bio[field].slice(0,360);
+      }
+    }else{
+      compact.recent=compact.recent.slice(-3);
+      if(compact.godKnowledge)compact.godKnowledge=compact.godKnowledge.map(({id,name,goal,mood})=>({id,name,goal,mood}));
+    }
+    const retry=prepare(c,system,compact,roleplay,prose);
+    if(retry.tokens>=payload.tokens)return;
+    return {...retry,trimmed:true,corrected:key};
+  }
   const next={...body};
-  delete next[key];
-  if(key==='max_tokens'||key==='max_completion_tokens'){
-    next[key==='max_tokens'?'max_completion_tokens':'max_tokens']=body[key];
+  if(gemini&&key==='parameters'){
+    // Some compatible gateways send only INVALID_ARGUMENT. Keep model,
+    // messages, output cap, stop sequences and stream mode unchanged.
+    const optional=['reasoning','reasoning_effort','thinking','temperature','top_p','top_k','min_p',
+      'repetition_penalty','frequency_penalty','presence_penalty','seed'];
+    if(!optional.some(k=>Object.hasOwn(body,k)))return;
+    for(const k of optional)delete next[k];
+  }else if(['thinking','reasoning_effort','reasoning'].includes(key)){
+    if(!body.thinking&&!body.reasoning_effort&&!body.reasoning)return;
+    delete next.thinking;delete next.reasoning_effort;delete next.reasoning;
+  }else{
+    if(!Object.hasOwn(body,key))return;
+    delete next[key];
+    if(key==='max_tokens'||key==='max_completion_tokens')
+      next[key==='max_tokens'?'max_completion_tokens':'max_tokens']=body[key];
   }
-  if(key==='thinking'||key==='reasoning_effort'){
-    delete next.thinking;delete next.reasoning_effort;
-  }
-  return next;
+  return {...payload,body:next,corrected:key};
 }
 // Continue is free-form prose. Accept the previous single-field envelope too,
 // including legacy replies with unescaped dialogue quotes or literal line breaks.
@@ -181,10 +234,10 @@ async function generate(c,system,data,abort=new AbortController().signal,rolepla
     let response;
     try{response=await json(url,options(c,signal,body))}
     catch(err){
-      const revised=correction(body,err.rejected);
+      const revised=correction(c,payload,err.rejected,system,roleplay,prose);
       if(!revised)throw err;
-      if(roleplay)c.inspect?.({...payload,body:revised,corrected:err.rejected});
-      response=await json(url,options(c,signal,revised));
+      if(roleplay)c.inspect?.(revised);
+      response=await json(url,options(c,signal,revised.body));
     }
     usage=response.usage;
     const choice=response.choices?.[0];

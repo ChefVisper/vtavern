@@ -147,3 +147,59 @@ test('switched NPC speaks only as self and narrator uses the pinned POV in both 
     await assert.rejects(call(alice),/another character/);
   }
 });
+
+test('Gemini 4 after switching control back corrects a nested thinking rejection once, preserving the request and settings',async t=>{
+  const {s,alice}=switchScene(),bodies=[],observed=[];
+  const cfg={...config,effort:'high',director:settings({version:2}),inspect:p=>observed.push(p)};
+  t.mock.method(globalThis,'fetch',async(_,init)=>{
+    bodies.push(JSON.parse(init.body));
+    if(bodies.length===1)return Response.json({error:{code:400,status:'INVALID_ARGUMENT',
+      message:'Invalid value at generationConfig.thinkingConfig.thinkingLevel'}},{status:400});
+    return response('{"action":"wait","beat":"She nods."}');
+  });
+  const plan=await choose(cfg,s,alice,true,true);
+  assert.equal(plan.act,'She nods.');assert.equal(bodies.length,2);
+  assert.equal(bodies[0].reasoning_effort,'high');
+  assert.ok(!Object.hasOwn(bodies[1],'reasoning_effort'));
+  assert.equal(bodies[1].model,'gemini-4');assert.deepEqual(bodies[0].messages,bodies[1].messages);
+  assert.equal(JSON.parse(bodies[1].messages[1].content).self.id,alice.id);
+  assert.equal(cfg.effort,'high');assert.equal(observed.at(-1).corrected,'reasoning_effort');
+});
+test('a Gemini gateway with a generic invalid argument retries with the same actor and output cap',async t=>{
+  const {s,alice}=switchScene(),calls=[];
+  t.mock.method(globalThis,'fetch',async(_,init)=>{
+    calls.push(JSON.parse(init.body));
+    return calls.length===1?Response.json({error:{status:'INVALID_ARGUMENT'}},{status:400}):response('turns.');
+  });
+  const cfg={...config,provider:'openrouter',model:'google/gemini-4',effort:'medium',generation:{top_k:32,stops:'END'}};
+  assert.equal(await continueText(cfg,s,alice.id,'She'),'She turns.');
+  assert.ok(calls[0].reasoning);assert.equal(calls[1].reasoning,undefined);
+  assert.deepEqual(calls[1].stop,['END']);assert.equal(calls[1].max_tokens,calls[0].max_tokens);
+  assert.deepEqual(calls[1].messages,calls[0].messages);assert.equal(cfg.generation.top_k,32);
+});
+test('a rejected oversized scene retries with less history, current character, POV and pending speech intact',async t=>{
+  const {s,katie}=switchScene(),bodies=[];
+  for(let i=0;i<10;i++)record(s,katie,'Still here.','act');
+  const original=structuredClone(s);
+  t.mock.method(globalThis,'fetch',async(_,init)=>{
+    bodies.push(JSON.parse(init.body));
+    return bodies.length===1?Response.json({error:{message:'The input token count exceeds the maximum number of tokens allowed.'}},{status:400}):response('{"action":"wait","beat":"You nod."}');
+  });
+  await choose(config,s,katie,true,true);
+  assert.equal(bodies.length,2);
+  const [before,after]=bodies.map(body=>JSON.parse(body.messages[1].content));
+  assert.ok(after.history.length<before.history.length);assert.equal(after.self.id,'katie');
+  assert.deepEqual(after.request,before.request);assert.deepEqual(after.narration,before.narration);
+  assert.deepEqual(s,original);
+});
+test('Gemini correction is bounded and rejects private or nonrecoverable errors without leaking provider text',async t=>{
+  let hint='',calls=0;
+  t.mock.method(globalThis,'fetch',async()=>{
+    calls++;return Response.json({error:{status:'INVALID_ARGUMENT',message:hint+' private-marker'}},{status:400});
+  });
+  for(const error of ['API key not valid','quota exceeded','safety blocked','unknown model','Invalid argument']){
+    hint=error;calls=0;
+    await assert.rejects(request(config,'Draft a definition',{}),err=>/HTTP 400/.test(err.message)&&!err.message.includes('private-marker'));
+    assert.equal(calls,error==='Invalid argument'?2:1);
+  }
+});
