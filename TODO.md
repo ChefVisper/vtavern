@@ -1,5 +1,13 @@
 # vTavern geliştirme listesi
 
+## v0.10.1 · Sohbet ve karakter geçişleri
+
+- [x] Continue ile düz metin, alıntılı diyalog ve önceki JSON biçimini kullanabilme.
+- [x] Hareket komutlarını günlük anlatımdan ayırma ve yarım kalan rotalarda yazılan mesajı saklama.
+- [x] General içinde sohbetten aksiyon başlatmayı kapatma ve kayıt başına Max AP belirleme.
+- [x] Kontrol ve ana karakter değişince geçmişteki anlatımı, konuşmacıyı ve kıyafet adlarını doğru kişiye bağlama.
+- [x] Gemini ve uyumlu sağlayıcıların tanınan parametre veya bağlam hatalarında aynı turu tek düzeltmeyle yeniden deneme.
+
 ## v0.10.0 · Karakterler, bakış açısı ve sohbet
 
 - [x] Omniscient, Live ve God modları. Ana karakteri sabitleyince kontrol başka karaktere geçse bile anlatımda aynı kişi “you” olarak kalır.
@@ -37,7 +45,7 @@ Aşağıdaki sürümler geliştirme hedefleridir. Bazı özelliklerin ilk sürü
 - [x] **Harita katmanı.** Tek gözlemci veya yerel NPC grubu seçilir. Yeşil yakın alanı, mavi görüş alanının geri kalanını, lacivert görünmeyen kareleri belirtir. Hesaplanan alanlar konum, yön, engel ve ayarlar değişene kadar tekrar kullanılır.
 - [x] **Görüş dışında oyun devam eder.** Ses, hareket ve yüz ifadesi ayrı değerlendirilir. Geçersiz hedef veya eksik komut beklemeye dönüşür. Geçerli anlatım korunur ve daha önce kabul edilen rota sürebilir. Gerçek API hataları görünür kalır.
 
-## v0.10.0 · Kişilik ve inisiyatif
+## Kişilik ve inisiyatif için ek hedefler
 
 ### Karakter davranışı
 

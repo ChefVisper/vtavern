@@ -77,7 +77,9 @@ export function pendingActions(s,line){
 export function fixNarration(s,a,text){
   const main=s.people[mainId(s)],name=identity(s,main);
   if(!name)return text;
-  const subject=a===main?'(?:'+escapeRe(name)+'|she|he|I|they)':escapeRe(name);
+  // Expand opening contractions before inflection. Dialogue is handled on a separate channel.
+  text=text.replace(/^I['’]m\b/,'I am').replace(/^You['’]re\b/i,'You are');
+  const subject=a.id===main.id?'(?:'+escapeRe(name)+'|she|he|I|they)':escapeRe(name);
   const start=new RegExp('(^|[.!?]\\s+)'+subject+'\\s+([a-z]+)\\b','giu');
   let out=text.replace(start,(_,p,v)=>p+'You '+second(v));
   if(name!=='You'&&name!=='you'){
@@ -89,8 +91,11 @@ export function fixNarration(s,a,text){
     out=explicitSubject(out,actor,/(^|[.!?]\s+)I\s+([a-z]+)\b/gu);
     // Beat's opening subject is the speaker. Keep object references to
     // "you" and leave any later player decisions to the agency guard.
-    out=out.replace(/^You\s+([a-z]+)\b/iu,(match,verb)=>
-      present.test(verb)&&!/^(?:choose|decide|want|feel|think)$/i.test(verb)?actor+' '+third(verb):match);
+    if(/^you\s/i.test(text))out=out.replace(/^You\s+([a-z]+)\b/iu,(match,verb)=>{
+      if(/^(?:choose|decide|want|feel|think)$/i.test(verb))return match;
+      return present.test(verb)||/^(?:are|were|can|will|would|have|had|did|stood|sat|took|went|saw|said|[a-z]+ed)$/i.test(verb)
+        ?actor+' '+third(verb):match;
+    });
   }
   return out;
 }

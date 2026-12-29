@@ -1,9 +1,14 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {newWorld} from '../game/world.js';
-import {act,control,remaining,advance} from '../game/engine.js';
-import {continueText} from '../game/writing.js';
+import {newWorld,record} from '../game/world.js';
+import {act,control,remaining,advance,maxAP,range,addEffect} from '../game/engine.js';
+import {continueText,writingContext} from '../game/writing.js';
 import {request} from '../game/providers.js';
+import {choose,perception} from '../game/ai.js';
+import {upgrade} from '../game/saves.js';
+import {settings} from '../game/director.js';
+import {prepare} from '../game/generation.js';
+import {fixNarration} from '../game/perspective.js';
 
 const config={provider:'gemini',url:'https://test.invalid',model:'models/gemini-4'};
 const response=content=>Response.json({choices:[{message:{content}}]});
@@ -58,9 +63,6 @@ test('an explicit long route retains the typed intent, and Play chat inference c
   }
 });
 
-import {maxAP,range,addEffect} from '../game/engine.js';
-import {perception} from '../game/ai.js';
-import {upgrade} from '../game/saves.js';
 test('Max AP follows each save, spent points, switches, physical conditions, AI and turn resets',async()=>{
   const s=newWorld(),{p,alice}=s.people;
   assert.equal(maxAP(s),6);
@@ -91,11 +93,6 @@ test('low AP stops routes on budget and continued routes spend only the next tur
   assert.equal(p.x,36);assert.equal(remaining(p,s),0);
 });
 
-import {choose} from '../game/ai.js';
-import {record} from '../game/world.js';
-import {writingContext} from '../game/writing.js';
-import {settings} from '../game/director.js';
-import {prepare} from '../game/generation.js';
 function switchScene(){
   const s=newWorld('home');
   Object.assign(s.options,{vision:'all',hearing:'all',rp:'omniscient',clothing:'light'});
@@ -202,4 +199,12 @@ test('Gemini correction is bounded and rejects private or nonrecoverable errors 
     await assert.rejects(request(config,'Draft a definition',{}),err=>/HTTP 400/.test(err.message)&&!err.message.includes('private-marker'));
     assert.equal(calls,error==='Invalid argument'?2:1);
   }
+});
+
+test('only original second-person openings can be reassigned to a non-main narrator',()=>{
+  const {s,alice,katie}=switchScene();
+  assert.equal(fixNarration(s,alice,'Katie waves.'),'You wave.');
+  assert.equal(fixNarration(s,alice,'You waved at Katie.'),'Alice waved at you.');
+  assert.equal(fixNarration(s,alice,'You’re leaning closer.'),'Alice is leaning closer.');
+  assert.equal(fixNarration(s,katie,'I’m leaning closer.'),'You are leaning closer.');
 });

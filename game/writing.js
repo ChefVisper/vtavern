@@ -37,7 +37,7 @@ export function writingContext(s,id,prefix,first){
   return {prefix:prefix.slice(-2400),recent,main:identity(s,s.people[mainId(s)]),narration:narrator(s,a),
     actor:identity(s,a),controlled:identity(s,p),voice:a.include&&a===observer?{
       personality:a.personality?.slice(0,400),example:a.example?.slice(0,400)}:undefined,
-    godKnowledge:!first&&godKnowledge(s,a)||undefined,
+    godKnowledge:first?undefined:godKnowledge(s,a),
     outfit:!first&&visibleToUser(s,a)?clothingLore(s,a,a===observer):undefined,
     style:s.options.tone,pace:s.options.pace};
 }
