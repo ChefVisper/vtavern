@@ -29,6 +29,7 @@ export const modules={
   actions:['Action guidance','Choose a useful physical command when accepting a request. Do not claim success in advance.']
 };
 export const switches={
+  aiOnWait:'AI on empty End Turn',
   gossip:'Spoken rumors',climateEffects:'Weather discomfort',inspector:'AI Inspector',initiative:'Independent initiative',autopilot:'Local routine actions',
   staged:'Multi-turn cooking',mood:'Mood changes',bonds:'AI bond updates',effects:'AI status suggestions',
   modifiers:'Trait & mood modifiers',journal:'New AI memories',pinned:'Pinned facts',

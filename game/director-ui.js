@@ -38,6 +38,8 @@ function controls(c){
   const flags=keys=>grid(keys.map(k=>check(k,switches[k],c.flags[k])).join(''));
   const budget=select('mode','Scheduling',{hybrid:'Hybrid · events and idle decisions',economy:'Economy · player interactions',full:'Full AI · every eligible NPC within limits'},c.mode)+
     '<p>Each response can cost money. Background responses count toward the total. Parallel actors see the same starting scene.</p>'+
+    check('aiOnWait',switches.aiOnWait,c.flags.aiOnWait)+
+    '<p>When you wait, let one awake NPC continue the scene even during an idle cooldown or in Economy. This can cost one request within your limits. Switch off for local waits.</p>'+
     nums(['calls','background','parallel','interval','input','output','round','recall','historySize'])+
     '<p>0 total tokens means no extra round cap. Input is estimated. Parameters and model limits still apply. Full AI needs enough background slots.</p>';
   const needs=nums(['threshold','speed'])+'<p>Enable each need separately. Set points gained per game hour. Higher scores mean greater discomfort.</p>'+
@@ -78,7 +80,7 @@ export function directorEditor(form,initial,records){
   const hintMode=()=>{
     const key=find('[data-key=mode]').value;
     find('[data-key=mode]').closest('label').nextElementSibling.textContent=
-      ({hybrid:'Prioritize direct requests. Idle NPCs can decide on a schedule.',economy:'Only player messages and player interactions use AI.',full:'Invite all awake NPCs within both response caps.'})[key]+
+      ({hybrid:'Prioritize direct requests. Idle NPCs can decide on a schedule.',economy:'Prioritize player interactions. Empty turns follow the switch below.',full:'Invite all awake NPCs within both response caps.'})[key]+
       ' Background slots count toward the total. Simultaneous requests share one snapshot and may incur charges.';
   };
   function menu(){

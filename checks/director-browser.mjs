@@ -13,10 +13,11 @@ try{
     const open=title=>page.locator('summary').filter({hasText:title}).first().click();
     const submit=async()=>{await page.click('#panel button[type=submit]');await page.waitForSelector('#panel',{state:'hidden'})};
     const noOverflow=async()=>assert(await page.evaluate(()=>document.querySelector('.content').scrollWidth<=document.querySelector('.content').clientWidth));
-    let calls=0;
+    let calls=0;const speakers=[];
     await page.route('https://openrouter.ai/**',route=>{
       calls++;
       const data=JSON.parse(route.request().postDataJSON().messages[1].content);
+      speakers.push(data.self.id);
       assert.ok(!data.weather);assert.ok(data.guidance[0].includes(data.self.name));
       return route.fulfill({json:{usage:{prompt_tokens:123,completion_tokens:55},choices:[{message:{reasoning:'ignore me',content:JSON.stringify({
         action:'wait',beat:'She waves.',say:'Good morning.',thought:'private test',memory:{kind:'promise',text:'New promise'}
@@ -46,9 +47,20 @@ try{
     await page.selectOption('#target','alice');await page.fill('#message','"Alice?"');await page.click('#chat .compose button');
     await click('end');await page.waitForSelector('#log :text("Good morning.")');
     assert.equal(calls,1);assert.doesNotMatch(await page.innerText('#log'),/private test/);
+    for(let i=0;i<5;i++){
+      await click('end');
+      await page.waitForFunction(n=>document.querySelector('#turn strong').textContent==='Turn '+n,i+3);
+      assert.equal(calls,i+2);
+    }
+    assert.deepEqual(speakers,Array(6).fill('alice'));
     await click('settings');await click('settingsTab:director');await open('AI Inspector');
     const inspector=await page.textContent('#vTrace');
     assert.match(inspector,/123 in/);assert.match(inspector,/private test/);assert.doesNotMatch(inspector,/ignore me|fake-secret/);await noOverflow();
+    await open('Performance & token budgets');
+    assert.equal(await page.isChecked('[data-key=aiOnWait]'),true);
+    await page.uncheck('[data-key=aiOnWait]');await submit();
+    await click('settings');await click('settingsTab:director');
+    assert.equal(await page.isChecked('[data-key=aiOnWait]'),false);
     await click('settingsTab:general');await page.selectOption('[name=engineVersion]','1');await submit();
     await page.reload();await click('menuSettings');
     assert.equal(await page.inputValue('[name=engineVersion]'),'1');

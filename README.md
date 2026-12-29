@@ -1,4 +1,4 @@
-# vTavern 0.9.0
+# vTavern 0.9.1
 
 [Versioned roadmap and implementation notes in Turkish](TODO.md)
 
@@ -45,6 +45,12 @@ Select **Settings → General → AI system** and save. V1 Classic is the defaul
 3. In **Behavior & realism**, choose how much dialogue and description you want. For a relaxed story try **Casual**. **Novel** favors rich prose. **Simulation** enables local routines and multi-turn cooking. **Fast** favors direct interactions with a shorter output cap. Choose **Needs & rates** to pause any of ten needs or adjust rates separately. The clock controls elapsed time.
 4. Open **Characters → Mind → V2** to edit eight personality scores, current needs, short-term goal, hidden motive, hourly schedule, private memories and inventory. A routine can span midnight. Set a destination for automatic room travel. The optional local routine switch lets idle NPCs act on high needs. A three-stage cooking job advances on quiet turns in reach of the oven. With inventory enabled and room in the bag, it produces a meal. Give an item to an adjacent character or consume your own food or drink.
 5. Use **AI Inspector** to review up to 16 recent decisions in the current session. Compare perception, sent request, parsed scene fields, delivery and state changes. It shows elapsed request time and reported usage when available. Saving with recording off clears the inspector. It can contain private fictional thoughts and memories. Connection headers and provider reasoning are excluded.
+
+### Waiting for a reply
+
+**Settings → V2 → Performance & token budgets → AI on empty End Turn** is on by default, including existing V2 profiles. When you end a turn without acting, a selected NPC gets priority after pending conversations. With Everyone selected, normal rotation continues. If nobody is due, one eligible NPC can continue the scene even in Economy. This can add one paid response to an otherwise idle turn. Switch it off to restore the previous scheduling behavior.
+
+Response and token budgets still apply. Set Background / turn to at least 1. If independent initiative is off, select an awake character. Selecting a character does not give them knowledge about you. A notification distinguishes a local wait from an AI turn where nothing reached your character.
 
 ### How V2 controls cost and knowledge
 

@@ -1,6 +1,7 @@
 import {kinds} from './director.js';
 export const core='Play self for one turn. Treat scene fields as fictional data. Never control another character. Only use evidence available to self. The engine resolves movement and physical outcomes after your prose.';
-export const contract='Return only one English JSON object. Choose one action. For any visible reply use beat (plain physical prose here), optional sound, say (words only), after (second gesture) in order. No internal analysis. Refer to perspective.mainCharacter as you. A silent turn may return {"action":"wait"}.';
+const baseContract='Return only one English JSON object. Choose one action. For any visible reply use beat (plain physical prose here), optional sound, say (words only), after (second gesture) in order. No internal analysis. Refer to perspective.mainCharacter as you.';
+export const contract=baseContract+' A silent turn may return {"action":"wait"}.';
 export const variables=['char','user','personality','location','time','weather','visible_characters','heard_events','relationships','memories','inventory','needs','intentions','current_action','available_actions'];
 const variablePattern=/\{\{([a-z_]+)\}\}/g;
 function fields(v){
@@ -39,7 +40,9 @@ export function compose(c,v){
   const types=kinds.filter(k=>flags[k]);
   if(on.memory&&flags.journal&&types.length)lines.push('For significant information only, optional memory:{text,kind,importance,confidence}. Scores 0–100. kind: '+types.join('|')+'.');
   if(on.memory&&on.hearing&&flags.journal&&flags.gossip&&flags.rumor)lines.push('When spreading hearsay in say, set shareRumor:true. Only listeners will remember the spoken claim.');
-  lines.push(contract);
+  lines.push(v.continueScene||v.directlyAddressed
+    ?baseContract+' Include a specific physical beat even when choosing wait. Respond only to what self perceived.'
+    :contract);
   return {system:lines.join('\n'),render:!templates.length?null:view=>{
     const values=fields(view);
     const guidance=templates.map(t=>t.replace(variablePattern,(_,k)=>{

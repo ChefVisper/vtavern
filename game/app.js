@@ -233,7 +233,8 @@ async function turn(input={},retry=false){
     turnRecords.set(a.id,Object.assign(entry,fields));
   };
   try{
-    await advance(next,{},async(s,a,asked,check)=>{
+    const startEvent=next.sequence;
+    const waitNotice=await advance(next,{target:target.value},async(s,a,asked,check)=>{
       $('#mode').textContent=identity(s,a)+' is thinking…';
       const response=await choose({...config,director:c,reserve,received:inspecting?data=>collect(a,data):null,inspect:payload=>{
         const {body,tokens,output,limit,trimmed,corrected}=payload;
@@ -244,6 +245,9 @@ async function turn(input={},retry=false){
     },c,inspecting?collect:null);
     if(!signal.aborted){
       if(deferred)toast('Turn token cap reached. Waiting requests preserved.');
+      else if(waitNotice)toast(waitNotice);
+      else if(c&&generated&&!next.log.some(e=>e.id>startEvent&&e.from&&e.from!==next.controlled))
+        toast('AI turn complete · No visible or audible response.');
       if(inspecting){
         traces.unshift(...[...turnRecords.values()].slice(0,16));traces.splice(16);
       }

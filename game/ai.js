@@ -87,11 +87,14 @@ export function perception(s,a,asked,check,director){
   const active=activityState(s,a);
   // Give silent observations, unaddressed turns and replies distinct defaults.
   const direct=!!asked&&(pending?.directed!==false||!!pending?.directive);
+  const continueScene=!!c?.flags.aiOnWait&&!request&&!s.people[s.controlled].acted;
   const turnFocus=request&&!direct?'You noticed this nearby. You were not singled out. Stay quiet unless personally involved.':
     request?.speech?'Respond to what reached you. Act on the request if you agree.':
     request?.actions?'You witnessed an action. Prefer a physical response.':
     active?.status==='active'?'Advance the shared activity with one concrete move.':
     a.plan?'Continue or reconsider the route quietly.':
+    continueScene?
+    'Continue the scene from what you personally perceived. Take a concrete action or speak in character. Do not invent a request or repeat the last exchange.':
     'Pursue your own goal. No one needs a courtesy reply.';
   const recentTalk=lastWords>=0&&!own.slice(lastWords+1).some(e=>e.kind==='act');
 
@@ -110,6 +113,10 @@ export function perception(s,a,asked,check,director){
     directlyAddressed:direct,nearby,objects:seen,history:c&&!c.on.history?[]:a.memory.slice(c?-32:-12).map(({id,pov,...e})=>({...e,previousPOV:pov&&pov!==mainId(s)?pov:undefined,
       name:s.people[e.from]?identity(s,s.people[e.from]):e.name,text:short(e.text,1300)})),
     allowedEffects:check&&!a.locked.effects?Object.entries(s.catalog.effects).map(([id,v])=>[id,v.desc]):[]};
+  if(continueScene){
+    view.continueScene=true;
+    view.performance='Give one fresh, observable beat. Dialogue is optional.';
+  }
   return c?sceneV2(s,a,c,view):view;
 }
 export async function choose(config,s,a,asked,check,signal){

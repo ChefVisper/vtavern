@@ -96,7 +96,8 @@ test('economy waits locally, hybrid rotates, full honors response and parallel c
     seen.push(a.id);peak=Math.max(peak,++live);
     await new Promise(r=>setTimeout(r,5));live--;return wait();
   };
-  await advance(s,{},run,preset('fast'));assert.equal(seen.length,0);
+  const localWait=preset('fast');localWait.flags.aiOnWait=false;
+  await advance(s,{},run,localWait);assert.equal(seen.length,0);
   const full=options({mode:'full',parallel:2,calls:4,background:3});
   await advance(s,{},run,full);assert.equal(peak,2);assert.equal(seen.length,3);
   const hybrid=options({interval:5});
@@ -173,4 +174,52 @@ test('a paused route can resume without leaking a private motive or replaying di
   assert.doesNotMatch(JSON.stringify(s.log),/hidden intention/);
   await advance(s,{},()=>({action:'wait',intention:{decision:'resume'}}),c);
   assert.ok(!alice.life.paused);assert.equal(alice.life.intent.paused,false);
+});
+
+test('empty End Turn schedules one response every turn across cooldown gaps and Economy',async()=>{
+  for(const name of ['balanced','casual','fast','simulation','novel']){
+    const s=newWorld('home'),c=preset(name),calls=[];
+    for(let i=1;i<=8;i++){
+      await advance(s,{},(s,a)=>{calls.push(a.id);return wait()},c);
+      assert.equal(calls.length,i,name+' turn '+i);
+    }
+  }
+});
+test('selected participant gets a continuation without fabricated speech or extra requests',async t=>{
+  const {s,alice,katie}=setup(),c=options({interval:30});
+  const calls=mock(t,{action:'wait',beat:'She rolls up her sleeves.'});
+  const run=model(c);
+  await advance(s,{say:'Katie, ready?',target:katie.id},run,c);
+  assert.equal(JSON.parse(calls[0].messages[1].content).self.id,katie.id);
+  for(let i=1;i<=4;i++){
+    await advance(s,{target:alice.id},run,c);
+    const v=JSON.parse(calls[i].messages[1].content);
+    assert.equal(v.self.id,alice.id);assert.ok(!v.request&&!v.directlyAddressed);
+    assert.match(v.turnFocus,/Continue the scene/);
+    assert.match(calls[i].messages[0].content,/even when choosing wait/);
+    assert.doesNotMatch(calls[i].messages[0].content,/A silent turn may return/);
+  }
+  act(s,{say:'Katie, come here.',target:katie.id});
+  await advance(s,{target:alice.id},run,c);
+  assert.equal(calls.length,6);
+  assert.equal(JSON.parse(calls.at(-1).messages[1].content).self.id,katie.id);
+});
+test('local-only waits, sleep, disabled initiative and budget limits remain enforceable',async()=>{
+  const {s,alice,katie}=setup(),c=options();
+  let count=0;
+  const run=()=>{count++;return wait()};
+  alice.memory=[];katie.memory=[];
+  c.background=0;
+  assert.match(await advance(s,{},run,c),/Background/);
+  c.background=1;c.flags.initiative=false;
+  assert.match(await advance(s,{},run,c),/initiative/);
+  c.flags.initiative=true;
+  for(const a of [alice,katie])a.effects.push({id:'sleep',left:3});
+  assert.match(await advance(s,{target:alice.id},run,c),/awake/);
+  assert.equal(count,0);
+});
+test('disabling the wait override restores the previous idle schedule',async()=>{
+  const s=newWorld('home'),c=options({flags:{aiOnWait:false}}),turns=[];
+  for(let i=1;i<=8;i++)await advance(s,{},()=>{turns.push(i);return wait()},c);
+  assert.deepEqual(turns,[1,2,5,6]);
 });

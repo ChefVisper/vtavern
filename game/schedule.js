@@ -1,3 +1,5 @@
+import {sees} from './vision.js';
+import {chance} from './hearing.js';
 import {invitation} from './rooms.js';
 import {partner,interruption} from './interactions.js';
 import {routine} from './life.js';
@@ -11,8 +13,11 @@ export function deliveredRequest(s,a,c){
   const events=line.events?.filter(e=>e.kind==='say'?c.on.hearing:c.on.vision);
   return {...line,speech,actions,events,directive:interruption(msg),room:invitation(s,msg)?.name};
 }
-export function schedule(s,eligible,p,t,c){
+// A manual wait can advance one scene participant without waking the whole
+// cast. Selection is a scheduling preference, never a fictional message.
+export function schedule(s,eligible,p,t,c,waitTarget=null){
   const ranked=[];
+  const waiting=waitTarget!==null&&c.flags.aiOnWait&&c.background>0;
   for(let i=0;i<eligible.length;i++){
     const a=eligible[(i+t-1)%eligible.length],line=deliveredRequest(s,a,c);
     const last=c.on.hearing&&a.memory.findLast(e=>e.turn>=s.turn-1&&e.id>(a.life?.noticed??0)&&e.from!==a.id&&
@@ -30,6 +35,28 @@ export function schedule(s,eligible,p,t,c){
     }
     if(line?.directed)priority++;
     ranked.push({a,priority,background});
+  }
+  // Preserve normal rotation and pending conversations. Only fill a gap
+  // when nobody is due, unless the player chose a specific participant.
+  if(waiting&&!ranked.some(item=>!item.background)){
+    let focus=eligible.find(a=>a.id===waitTarget);
+    if(!focus&&!ranked.length&&c.flags.initiative){
+      let score=-1;
+      for(let i=0;i<eligible.length;i++){
+        const a=eligible[(i+t-1)%eligible.length];
+        // No hearing roll and no new evidence for the actor.
+        const visible=sees(s,p,a),audible=!visible&&chance(s,p,a)>0;
+        const recent=a.memory.some(e=>e.turn>=s.turn-1&&e.from===p.id&&e.to===a.id&&
+          (e.kind==='say'?c.on.hearing:c.on.vision));
+        const weight=(visible?3:audible?2:0)+(recent?2:0);
+        if(weight>score){focus=a;score=weight}
+      }
+    }
+    if(focus){
+      const existing=ranked.find(item=>item.a===focus);
+      if(existing)existing.priority=4;
+      else ranked.push({a:focus,priority:4,background:true});
+    }
   }
   ranked.sort((a,b)=>b.priority-a.priority);
   let left=c.background;

@@ -368,7 +368,8 @@ export async function advance(s,input={},model,director,report){
   const p=playerOf(s),cast=cycle(s);
   const t=++s.rounds[s.node],check=s.options.interval>0&&t%s.options.interval===0;
   progress(s);
-  if(!p.acted&&!session(s,p)){
+  const waiting=!p.acted&&!session(s,p);
+  if(waiting){
     const you=mainId(s)===p.id;
     record(s,null,(you?'You':identity(s,p))+(range(p)?(you?' wait a moment.':' waits a moment.'):(you?' are asleep.':' is asleep.')));
   }
@@ -380,7 +381,7 @@ export async function advance(s,input={},model,director,report){
   }
   const eligible=cast.filter(a=>range(a)&&!a.acted);
   let scheduled;
-  if(c)scheduled=schedule(s,eligible,p,t,c);
+  if(c)scheduled=schedule(s,eligible,p,t,c,waiting?(input.target||''):null);
   else{
     const priority=eligible.filter(a=>s.pending[a.id]||partner(s,a)===p||a.lastActivity?.turn===s.turn);
     priority.sort((a,b)=>Number(!!s.pending[b.id])-Number(!!s.pending[a.id]));
@@ -530,4 +531,10 @@ export async function advance(s,input={},model,director,report){
   }
   for(const a of Object.values(s.people)){delete a.spent;delete a.acted}
   tick(s);s.turn++;delete s.retry;
+  if(c&&waiting&&!answered.size){
+    if(!eligible.length)return 'No awake NPC available in this region.';
+    if(!c.background)return 'No AI call · Background responses set to 0.';
+    if(!c.flags.aiOnWait)return 'Local wait · AI on empty End Turn is off.';
+    if(!c.flags.initiative)return 'Local wait · Select an NPC or enable initiative.';
+  }
 }
