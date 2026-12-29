@@ -36,7 +36,7 @@ export function menuContents(root,archive,selected,{esc,btn}){
     '<span><strong>'+esc(save.name)+(i===0?' <em>Latest</em>':'')+'</strong><small>Turn '+save.turn+' · '+esc(save.actor)+(save.updated?' · '+date.format(save.updated):'')+'</small></span>'+icon('ChevronRight',19),'slot')).join('');
   root.innerHTML='<div class="menuBox">'+
     '<div class="mast"><div class="logo"><img alt="" src="/game/mug.svg">vTavern</div>'+
-    '<span>0.10.1</span>'+btn('menuSettings',icon('Settings',18)+' Settings')+'</div>'+
+    '<span>0.10.2</span>'+btn('menuSettings',icon('Settings',18)+' Settings')+'</div>'+
     (archive.unreadable.size?'<p role="status">Some local data could not be read. The original data has been left untouched.</p>':'')+
     '<div class="shelves"><div class="worldList"><div class="sectionTitle"><h2>Worlds</h2>'+
     btn('newWorld',icon('Plus',16)+' New world','outline')+'</div><div class="worldCards">'+cards+'</div></div>'+

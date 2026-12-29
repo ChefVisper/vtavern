@@ -1,5 +1,13 @@
 # vTavern geliştirme listesi
 
+## v0.10.2 · Odalar, eşikler ve çevre bilgisi
+
+- [x] Willow House haritasındaki 11 bölgeyi, 10 kapıyı ve koridor ile antre arasındaki açık geçişi kontrol et.
+- [x] Advanced görüşte kapalı kapıların ve duvar lambalarının arkasını gizle. Önceki davranış için ayrı bir ayar ekle.
+- [x] V1 ve V2 isteklerinde karakterin şu an bulunduğu alanı, rotanın hedefini ve kapı eşiğini ayır.
+- [x] V2 Prompt manager içine ayrı ayrı düzenlenebilen konum, eşya, zemin ve yapı blokları ekle.
+- [x] Continue ile geçmiş mesajlarda kaydedilmiş konumu kullan. Live modunda yalnızca sesi duyulan kişinin konumunu gizle.
+
 ## v0.10.1 · Sohbet ve karakter geçişleri
 
 - [x] Continue ile düz metin, alıntılı diyalog ve önceki JSON biçimini kullanabilme.

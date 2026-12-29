@@ -82,7 +82,7 @@ export function replaceMessage(s,group,text){
   if(!parsed.length)throw Error('Enter a message.');
   const ids=new Set(group.map(e=>e.id));
   if(parsed.length>180)throw Error('Keep the message within 180 parts.');
-  const fresh=parsed.map(part=>({...first,...part,id:++s.sequence,batch:first.batch??first.id}));
+  const fresh=parsed.map(part=>({...first,...part,at:group.at(-1).at,id:++s.sequence,batch:first.batch??first.id}));
   if(first.audience)for(const e of fresh){
     // Keep historical readers even after the short NPC observation queue rolls over.
     e.audience=[...new Set(group.filter(old=>audible(old.kind)===audible(e.kind)&&
@@ -118,7 +118,7 @@ export function replaceMessage(s,group,text){
       if(a.id!==first.from&&!evidence&&!queued&&!(quoted&&e.kind==='say'))continue;
       if(!channel&&evidence?.backView&&facial(e.text))continue;
       if(e.audience&&!e.audience.includes(a.id))e.audience.push(a.id);
-      const {batch,audience,...memory}=e;
+      const {batch,audience,at,...memory}=e;
       if(evidence?.backView)memory.backView=true;
       delivered.push(memory);
       if(quoted&&e.kind==='say')remember(a,e.name+' said “'+e.text+'”',e.turn,{event:e.id,from:e.from});

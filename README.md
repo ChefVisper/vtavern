@@ -1,4 +1,4 @@
-# vTavern 0.10.1
+# vTavern 0.10.2
 
 [Versioned roadmap and implementation notes in Turkish](TODO.md)
 
@@ -79,6 +79,23 @@ In **Characters → Mind**, choose **Custom needs**, **Custom DNA** or **Custom 
 4. Open **Characters → Mind → V2** to edit eight personality scores, current needs, short-term goal, hidden motive, hourly schedule, private memories and inventory. A routine can span midnight. Set a destination for automatic room travel. The optional local routine switch lets idle NPCs act on high needs. A three-stage cooking job advances on quiet turns in reach of the oven. With inventory enabled and room in the bag, it produces a meal. Give an item to an adjacent character or consume your own food or drink.
 5. Use **AI Inspector** to review up to 16 recent decisions in the current session. Compare perception, sent request, parsed scene fields, delivery and state changes. It shows elapsed request time and reported usage when available. Saving with recording off clears the inspector. It can contain private fictional thoughts and memories. Connection headers and provider reasoning are excluded.
 
+### Location and map context
+
+V1 and V2 read the acting character’s tile before applying the next command. At Willow House, walking south from (45, 33) takes you from **Hall** to **Doorway** at (45, 34) and then **Bathroom** at (45, 35). The route can continue toward the center after you enter. The position of a visible person is reported separately. Hearing someone alone never supplies their location.
+
+In **Settings → V2 → Prompt manager** you can edit, reorder or disable four map layers. Enabled layers supply their data automatically. Templates are optional and use the filtered records that fit the request.
+
+| Layer | What the model gets | Template variables |
+| --- | --- | --- |
+| Location & zones | Region, current area, tile, doorway sides, visible people's areas and a room travel flag. Activity details controls the route. Room names remain available for travel. The guide describes the current built-in area and user labels. | `{{region}}`, `{{zone}}` or `{{location}}`, `{{position}}`, `{{doorway}}`, `{{travel}}`, `{{rooms}}`, `{{room_guide}}` |
+| Items & furniture | Visible props, tile references, distance, reach and available verbs. Inventory handles carried items separately. | `{{items}}` |
+| Ground blocks | Terrain underfoot and changes on adjacent visible tiles by compass direction. | `{{blocks}}` |
+| Structure blocks | Nearby walls, windows, railings, wall lamps and doors with open or closed state and connected areas. | `{{structures}}` |
+
+**Visual context** gates the three visible layers. The shared `objects` list prioritizes nearby usable fixtures and limits passive detail to six Manhattan steps. Turning off Location & zones omits map labels and named room commands from the prompt. Dialogue, memories and enabled activities may still mention places. Outside Live, **Settings → Prompts → Preview** shows the exact data for a selected character.
+
+**Continue** uses the current room for a draft. When extending an earlier message, it uses the room saved with that message, when available to the writer. Older messages with no saved place receive no inferred location. Live writing for another person uses only shared visible props and omits their route.
+
 ### Waiting for a reply
 
 **Settings → V2 → Performance & token budgets → AI on empty End Turn** is on by default, including existing V2 profiles. When you end a turn without acting, a selected NPC gets priority after pending conversations. With Everyone selected, normal rotation continues. If nobody is due, one eligible NPC can continue the scene even in Economy. This can add one paid response to an otherwise idle turn. Switch it off to restore the previous scheduling behavior.
@@ -136,7 +153,7 @@ Each NPC receives its own attitude toward each visible person and identified spe
 
 ## Shared spaces
 
-- **Settings → Vision** offers Everything, Classic and Advanced. Everything reveals the active region. Classic keeps the 10-step forward half-plane with the original obstacles. Advanced is the starting mode, including for saves without a vision preference. Awake characters see the square around their tile (radius 2, up to 25 tiles including the center) and a 100° cone extending 12 tiles in their facing direction. Change the radius from 0 to 8, length from 1 to 32 and angle from 15° to 180°. Only walls occlude Advanced vision. Movement and physical interaction still follow their own collision and range rules.
+- **Settings → Vision** offers Everything, Classic and Advanced. Everything reveals the active region. Classic keeps the 10-step forward half-plane with the original obstacles. Advanced is the starting mode, including for saves without a vision preference. Awake characters see the square around their tile (radius 2, up to 25 tiles including the center) and a 100° cone extending 12 tiles in their facing direction. Change the radius from 0 to 8, length from 1 to 32 and angle from 15° to 180°. Advanced blocks sight through walls, closed doors and wall lamps, including inside the close square. For the previous walls-only behavior, turn off **Closed doors and wall lamps block sight**. Windows and open doors still allow a view. Movement and physical interaction still follow their own collision and range rules.
 - **Show vision area on map** highlights the close square in green, other visible tiles in blue and unseen tiles in navy. Pick any local viewer or combine all local NPCs. Enabling one overlay switches off the other overlay. Both senses continue to work.
 - A heard voice can prompt a reply or a turn toward the speaker. A person facing away can still be present without revealing their expression. Missing or unavailable commands fall back to waiting while preserving valid narrative and existing travel. A model can also return plain scene prose without issuing a command. Invalid JSON fragments and service failures still report an error.
 - **Settings → Hearing** offers Everything, Classic (default) and Advanced. Everything delivers speech across regions. Other regions keep their turns paused. Classic uses distance and direct sight. Advanced routes sound along the least muffled path through open space, around corners and through barriers. Closing a door reduces the chance of hearing. Seeing a gesture is separate from hearing a line.

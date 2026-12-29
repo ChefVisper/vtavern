@@ -15,8 +15,8 @@ const descriptions=[
   'Prepare food, cook, dine or make tea. Mutfak, yemek pişirmek, kahve, çay.',
   'Shared bathroom with a bathtub, shower and laundry. Banyo, duş.'
 ];
-export const boundary=o=>o==='wall'||o==='lamp'||o==='window'||o==='rail'||threshold(o);
 export const threshold=o=>o==='door'||o==='open';
+export const boundary=o=>o==='wall'||o==='lamp'||o==='window'||o==='rail'||threshold(o);
 const computed=new WeakMap();
 export const invalidateRooms=s=>computed.delete(s.edits[s.node]);
 
@@ -45,7 +45,7 @@ function describe(room){
   for(const k of room.tiles){x+=k%SIZE;y+=k>>6}
   return {...room,cx:x/room.tiles.size,cy:y/room.tiles.size};
 }
-export function zones(s,n=s.node){
+function roomIndex(s,n){
   const edits=s.edits[n];
   if(computed.has(edits))return computed.get(edits);
   const list=[],taken=new Set();
@@ -66,10 +66,16 @@ export function zones(s,n=s.node){
     if(tiles.size&&!list.some(v=>normalize(v.name)===normalize(name)))
       list.push(describe({name,description:descriptions[i],tiles,builtin:true,node:n}));
   });
-  computed.set(edits,list);
-  return list;
+  // Cache tile membership alongside the list so prompts, history and the
+  // map agree without searching every room for each visible object.
+  const byTile=[];
+  for(const room of list)for(const k of room.tiles)byTile[k]=room;
+  const index={list,byTile};
+  computed.set(edits,index);
+  return index;
 }
-export const zoneAt=(s,p)=>inBounds(p.x,p.y)?zones(s,p.node??s.node).find(z=>z.tiles.has(key(p.x,p.y))):undefined;
+export const zones=(s,n=s.node)=>roomIndex(s,n).list;
+export const zoneAt=(s,p)=>inBounds(p.x,p.y)?roomIndex(s,p.node??s.node).byTile[key(p.x,p.y)]:undefined;
 export function putTag(s,x,y,name,description){
   const {tiles}=enclosure(s,x,y);
   name=name.trim().slice(0,48);

@@ -1,7 +1,7 @@
 import {traitRows,setTrait,meaning} from './traits.js';
 import {dimensions} from './world.js';
 import {drafts} from './drafting.js';
-import {prefKey,settings,preset,limits,rates,switches,kinds,axes,baseDNA,clamp} from './director.js';
+import {prefKey,settings,preset,limits,rates,switches,kinds,axes,baseDNA,clamp,blockLimit} from './director.js';
 import {variables,core,contract} from './composer.js';
 import {zones} from './rooms.js';
 import {bag,reachable,transfer} from './life.js';
@@ -133,7 +133,7 @@ export function directorEditor(form,initial,records){
     if(tool==='down'&&el.nextElementSibling)el.nextElementSibling.after(el);
     if(tool==='edit'){const box=el.querySelector('.vEdit');box.hidden=!box.hidden}
     if(tool==='delete')el.remove();
-    if(tool==='add'&&group.children.length<40){
+    if(tool==='add'&&group.children.length<blockLimit){
       group.insertAdjacentHTML('beforeend',block({id:'custom'+Date.now(),label:'Custom',text:'',on:true}));
       group.lastElementChild.querySelector('.vEdit').hidden=false;
       group.lastElementChild.querySelector('input[data-key=label]').focus();

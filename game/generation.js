@@ -57,6 +57,17 @@ function fit(system,template,data,budget,custom,v2){
     return amount;
   };
   const before=cost();
+  if(before>budget&&data?.prefix!=null&&Array.isArray(data.recent)){
+    // Keep the draft, speaker and time-appropriate place even on small models.
+    view={...data};
+    for(const [key,n] of [['objects',3],['nearby',2],['recent',4],['objects',0],['recent',1]]){
+      if(cost()<=budget)break;
+      if(view[key]?.length>n){
+        view[key]=key==='recent'?view[key].slice(-n):view[key].slice(0,n);
+        input=render();
+      }
+    }
+  }
   if(before>budget&&data?.self){
     view=structuredClone(data);
     // Keep all names but drop clothing descriptions for background actors first.

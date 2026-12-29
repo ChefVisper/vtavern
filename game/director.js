@@ -33,6 +33,8 @@ export const modules={
   thoughts:['Private monologue','Write at most one short fictional first-person thought, separate from observable behavior.'],
   actions:['Action guidance','Choose a useful physical command when accepting a request. Do not claim success in advance.']
 };
+// Leave room for the 22 custom blocks supported before map layers were added.
+export const blockLimit=Object.keys(modules).length+22;
 export const switches={
   aiOnWait:'AI on empty End Turn',
   gossip:'Spoken rumors',climateEffects:'Weather discomfort',inspector:'AI Inspector',initiative:'Independent initiative',autopilot:'Local routine actions',
@@ -59,7 +61,7 @@ export function settings(raw={}){
   for(const k of Object.keys(switches))c.flags[k]=raw?.flags?.[k]??!['autopilot','staged','climateEffects'].includes(k);
   for(const k in rates)c.rates[k]=clamp(raw?.rates?.[k],0,100,rates[k]);
   const seen=new Set();
-  for(const b of [...(Array.isArray(raw?.blocks)?raw.blocks.slice(0,40):[]),...Object.keys(modules).map(id=>({id}))]){
+  for(const b of [...(Array.isArray(raw?.blocks)?raw.blocks.slice(0,blockLimit):[]),...Object.keys(modules).map(id=>({id}))]){
     const id=b?.id,custom=/^custom\d+$/.test(id);
     if(seen.has(id)||!custom&&!Object.hasOwn(modules,id))continue;
     seen.add(id);

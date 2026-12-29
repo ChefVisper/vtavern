@@ -1,11 +1,17 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {newWorld,paint,tile,doorSides,locationName,key,SIZE} from '../game/world.js';
+import {record,newWorld,paint,tile,doorSides,locationName,key,SIZE} from '../game/world.js';
 import {zones,zoneAt,enclosure,putTag,boundary} from '../game/rooms.js';
 import {sees} from '../game/vision.js';
-import {perform} from '../game/engine.js';
-import {perception} from '../game/ai.js';
+import {perform,advance} from '../game/engine.js';
+import {perception,choose} from '../game/ai.js';
 import {settings} from '../game/director.js';
+import {updateNeeds} from '../game/life.js';
+
+import {prepare} from '../game/generation.js';
+import {placeRule} from '../game/prompt.js';
+import {writingContext,continueText} from '../game/writing.js';
+import {replaceMessage} from '../game/journal.js';
 
 const director=settings({version:2});
 const doors=[
@@ -80,9 +86,6 @@ test('one AP at a time, the room changes on crossing the threshold and not on is
   assert.equal(plan,null);
 });
 
-import {prepare} from '../game/generation.js';
-import {placeRule} from '../game/prompt.js';
-import {record} from '../game/world.js';
 
 function payload(s,a,c,generation={}){
   const data=perception(s,a,true,false,c);
@@ -176,4 +179,79 @@ test('region and room use the acting character’s node and current custom tag',
   assert.equal(v.place,'Upper passage');
   assert.ok(v.roomGuide.find(r=>r.name===v.place).description.includes('creak'));
   assert.deepEqual(v.objects.find(o=>o.kind==='door').connects,['Upper passage','Bathroom']);
+});
+const modelConfig={provider:'openrouter',url:'https://example.invalid',director};
+test('a multi-turn walk sends the pre-move tile on each real End Turn request and never grants sight across a closed door',async t=>{
+  const {s,p,alice}=hallway(),requests=[];
+  Object.assign(p,{x:43,y:32});
+  Object.assign(alice,{x:45,y:32});
+  Object.assign(s.options,{rp:'live',maxAP:1,interval:0});
+  t.mock.method(globalThis,'fetch',async(_,init)=>{
+    requests.push(JSON.parse(JSON.parse(init.body).messages[1].content));
+    return Response.json({choices:[{message:{content:'{"action":"wait","beat":"She pauses briefly."}'}}]});
+  });
+  const model=(state,a,asked,check)=>choose(modelConfig,state,a,asked,check);
+  for(let turn=0;turn<4;turn++)await advance(s,{target:'alice'},model,director);
+  assert.deepEqual(requests.map(v=>[v.self.id,v.place,v.travel.insideDestination]),[
+    ['alice','Hall',false],['alice','Hall',false],['alice','Doorway',false],['alice','Bathroom',true]
+  ]);
+  assert.ok(requests.slice(0,2).every(v=>!v.objects.some(o=>o.place==='Bathroom')));
+  assert.ok(requests[2].objects.some(o=>o.place==='Bathroom'&&!o.inReach));
+});
+test('Continue keeps the actor’s current area, trims secondary detail and uses the original room on old messages',async t=>{
+  const {s,alice}=hallway();s.options.rp='omniscient';
+  for(let i=0;i<10;i++)record(s,alice,'A long exchange. '.repeat(30),'say');
+  const first=s.log.at(-1);
+  let sent;
+  t.mock.method(globalThis,'fetch',async(_,init)=>{
+    sent=JSON.parse(JSON.parse(init.body).messages[1].content);
+    return Response.json({choices:[{message:{content:'stops.'}}]});
+  });
+  const cfg={...modelConfig,generation:{context:1500,maxTokens:250}};
+  await continueText(cfg,s,alice.id,'She');
+  assert.equal(sent.place,'Hall');assert.equal(sent.travel.insideDestination,false);
+  assert.equal(sent.prefix,'She');assert.ok(sent.recent.length<10);
+  Object.assign(alice,{x:45,y:37,plan:null});
+  assert.equal(writingContext(s,alice.id,'').place,'Bathroom');
+  await continueText(cfg,s,alice.id,'She',first);
+  assert.equal(sent.place,'Hall');assert.equal(sent.objects,undefined);
+  delete first.at;
+  assert.equal(writingContext(s,alice.id,'',first).place,undefined);
+});
+test('Live writing and historical edits never reveal an unheard route or an unseen area to a listener',()=>{
+  const {s,p,alice}=hallway();Object.assign(s.options,{rp:'live',hearing:'all'});
+  record(s,alice,'Wait for me.','say','p');
+  const first=s.log.at(-1);
+  assert.equal(first.at.place,'Hall');assert.equal(p.memory.at(-1).at,undefined);
+  assert.equal(writingContext(s,alice.id,'',first).place,undefined);
+  assert.equal(writingContext(s,alice.id,'').place,undefined);
+  replaceMessage(s,[first],'"Just a moment."');
+  assert.equal(p.memory.at(-1).at,undefined);
+  assert.ok(!JSON.stringify(perception(s,p,false,false,director).history).includes('"Hall"'));
+  paint(s,45,34,'open');
+  const v=writingContext(s,alice.id,'',null,director);
+  assert.equal(v.place,'Hall');assert.equal(v.travel,undefined);
+  assert.ok(!v.objects.some(o=>o.ref==='47,33'));
+  assert.ok(v.objects.some(o=>o.kind==='open'));
+  const off=settings({version:2,blocks:[{id:'location',on:false},{id:'vision',on:false}]});
+  const disabled=writingContext(s,p.id,'',null,off);
+  assert.equal(disabled.place,undefined);assert.deepEqual(disabled.objects,[]);
+});
+test('full existing prompt profiles keep custom blocks and new switches after a settings round trip',()=>{
+  const layers=['location','items','blocks','structures'];
+  const old=director.blocks.filter(b=>!layers.includes(b.id));
+  while(old.length<40)old.push({id:'custom'+old.length,on:true,text:'Guide '+old.length});
+  const migrated=settings({version:2,blocks:old});
+  assert.equal(migrated.blocks.length,44);
+  for(const b of migrated.blocks)if(layers.includes(b.id))b.on=false;
+  const saved=settings(JSON.parse(JSON.stringify(migrated)));
+  for(const id of layers)assert.equal(saved.on[id],false);
+  assert.equal(saved.blocks.find(b=>b.id==='custom39').text,'Guide 39');
+});
+test('a turn spent in the bathroom doorway does not count as standing outdoors in rain',()=>{
+  const {s,p,alice}=hallway();
+  paint(s,45,34,'open');alice.y=34;
+  const c=settings({version:2,climate:'rain',flags:{climateEffects:true}});
+  updateNeeds(s,[p,alice],c);
+  assert.equal(alice.life.needs.discomfort,p.life.needs.discomfort);
 });

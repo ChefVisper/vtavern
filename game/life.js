@@ -3,7 +3,7 @@ import {traitRows,meaning,setTrait,shiftCustom} from './traits.js';
 import {clamp,clean,rates,kinds,personality} from './director.js';
 import {record,distance,tile,relation} from './world.js';
 import {sees} from './vision.js';
-import {zones,zoneAt} from './rooms.js';
+import {zones,zoneAt,threshold} from './rooms.js';
 import {audible} from './roleplay.js';
 
 export function weather(s,c){
@@ -26,7 +26,7 @@ export function updateNeeds(s,actors,c){
     const needs=(a.life??={}).needs??={};
     const asleep=a.lying||a.effects.some(e=>e.id==='sleep');
     const alone=c.flags.privacy&&!actors.some(b=>a!==b&&distance(a,b)<4);
-    const exposed=c.on.weather&&c.flags.climateEffects&&!zoneAt(s,a)&&['storm','rain','snow'].includes(weather(s,c));
+    const exposed=c.on.weather&&c.flags.climateEffects&&!zoneAt(s,a)&&!threshold(tile(s,a.x,a.y,a.node)?.obj)&&['storm','rain','snow'].includes(weather(s,c));
     for(const {id,d,value} of traitRows(s,a,'needs'))if(d.rate)setTrait(a,'needs',id,value+dt*d.rate);
     for(const k in rates){
       if(!c.flags[k])continue;

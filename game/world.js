@@ -249,6 +249,9 @@ export function record(s,a,text,kind='scene',to='',random=Math.random){
   }
   if(s.options.rp&&a)entry.audience=[...observed];
   if(s.options.rp||!a||observed.has(playerOf(s).id)){
+    // Keep the writer's location on the log only, after distributing
+    // memories. Hearing a line must never disclose its source tile.
+    if(a)entry.at={region:nodes(s)[a.node].name,place:locationName(s,a)};
     s.log.push(entry);if(s.log.length>180)s.log.shift();
   }
   return observed;

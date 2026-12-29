@@ -986,7 +986,7 @@ async function extend(field,id,first){
   if(first)panel.addEventListener('close',stop,{once:true});
   button.dataset.pending='1';button.disabled=true;button.textContent='Writing…';
   try{
-    const result=await continueText(config,current,id,prefix,first,abort.signal);
+    const result=await continueText({...config,director:activeDirector()},current,id,prefix,first,abort.signal);
     if(abort.signal.aborted||!field.isConnected||current!==state||field.value!==prefix||actor!==writer.value||
        state.turn!==turn||state.sequence!==seq||mainId(state)!==pov||rp!==state.options.rp||controlled!==state.controlled||!first&&(!lobby.hidden||busy))return;
     field.value=result.slice(0,field.maxLength);
