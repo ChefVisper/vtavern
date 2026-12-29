@@ -1,12 +1,12 @@
 import {audible,formatPart,parseLine,remember} from './roleplay.js';
-import {facial} from './scene.js';
+import {facial,mainId} from './scene.js';
 import {invitation} from './rooms.js';
 import {interruption} from './interactions.js';
 
 // A piece of dialogue can have copies in several memories, and may still
 // be waiting for a reply. Match by event rather than by its visible text.
 export function queuePart(s,line,part){
-  (line.events??=[]).push({id:part.id,text:part.text,kind:part.kind});
+  (line.events??=[]).push({id:part.id,text:part.text,kind:part.kind,pov:part.pov??mainId(s)});
   const field=part.kind==='say'?'speech':'actions';
   line[field]=((line[field]||'')+' '+part.text).trim().slice(-2400);
   const directive=interruption(part.text),room=invitation(s,part.text);
@@ -121,7 +121,7 @@ export function replaceMessage(s,group,text){
       const {batch,audience,...memory}=e;
       if(evidence?.backView)memory.backView=true;
       delivered.push(memory);
-      if(quoted&&e.kind==='say')remember(a,e.name+' said “'+e.text+'”',e.turn,{event:e.id});
+      if(quoted&&e.kind==='say')remember(a,e.name+' said “'+e.text+'”',e.turn,{event:e.id,from:e.from});
     }
     a.memory=replace(a.memory,delivered).slice(-32);
     if(waiting){

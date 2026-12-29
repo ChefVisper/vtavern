@@ -1,3 +1,4 @@
+import {identity} from './scene.js';
 // One visibility policy for the Outfit screen and every NPC observation.
 // Each layer covers only the slots underneath it.
 export function visibleSlot(a,slot){
@@ -56,5 +57,5 @@ export function clothingLore(s,a,own=false){
     }
     if(items.length)rows.push('## '+group+': '+items.join(' > '));
   }
-  return '# '+a.name+' Clothing\n'+(rows.join('\n')||'No known visible garments.');
+  return '# '+identity(s,a)+' Clothing\n'+(rows.join('\n')||'No known visible garments.');
 }

@@ -1,6 +1,6 @@
 import {playerResponse} from './writing.js';
 import {traitRows,meaning} from './traits.js';
-import {narrator,fixNarration,godKnowledge,restrictBeat} from './perspective.js';
+import {narrator,fixNarration,godKnowledge,restrictBeat,eventText,pendingActions,factText} from './perspective.js';
 import {deliveredRequest} from './schedule.js';
 import {proposal,sceneV2} from './life.js';
 import {sees,seesFace,sightField,visionSettings} from './vision.js';
@@ -79,7 +79,7 @@ export function perception(s,a,asked,check,director){
   // Event IDs exist for editing. Send the combined text just once.
   const pending=deliveredRequest(s,a,c);
   if(c&&!pending)asked=false;
-  const request=pending&&{from:pending.from,speech:pending.speech,actions:pending.actions,directive:pending.directive,room:pending.room};
+  const request=pending&&{from:pending.from,speech:pending.speech,actions:pendingActions(s,pending),directive:pending.directive,room:pending.room};
   const voices=!hear?[]:[...new Set([...(request?.speech?[request.from]:[]),...a.memory.filter(e=>e.kind==='say'&&e.turn===s.turn&&e.from!==a.id&&s.people[e.from]).map(e=>e.from)])];
   const heard=voices.filter(id=>s.people[id]&&!nearby.some(b=>b.id===id)).map(id=>({
     id,name:identity(s,s.people[id]),...(c&&!c.on.relations?{}:feelings(s,a,id,c))
@@ -115,13 +115,18 @@ export function perception(s,a,asked,check,director){
     activity:active,latestInstruction:request?.directive||interruption(request?.speech||''),
     commitment:a.task,route:a.plan,variation:s.retry,direction:short(s.direction,800),
     voices,heard:heard.length?heard:undefined,
-    notes:short(s.notes,1800),pinned:short(a.pins,2000),recall:c?[]:recall(a).map(({text,turn})=>({text,turn})),sitting:a.seated,turn:s.turn,position:[a.x,a.y],movement:remaining(a,s),
+    notes:short(s.notes,1800),pinned:short(a.pins,2000),recall:c?[]:recall(a).map(f=>({text:factText(s,f),turn:f.turn})),sitting:a.seated,turn:s.turn,position:[a.x,a.y],movement:remaining(a,s),
     directlyAddressed:direct,nearby,objects:seen,history:c&&!c.on.history?[]:a.memory.slice(c?-32:-12).map(({id,pov,...e})=>({...e,previousPOV:pov&&pov!==mainId(s)?pov:undefined,
-      name:s.people[e.from]?identity(s,s.people[e.from]):e.name,text:short(e.text,1300)})),
+      name:s.people[e.from]?identity(s,s.people[e.from]):e.name,text:short(eventText(s,{...e,pov}),1300)})),
     allowedEffects:check&&!a.locked.effects?Object.entries(s.catalog.effects).map(([id,v])=>[id,v.desc]):[]};
   if(!c||c.on.activity)view.activeActions=activityList(s,a);
   if(s.options.allowControl&&nearby.some(b=>b.id===s.controlled))view.playerResponse=s.controlled;
-  if(s.options.rp)view.narration=narrator(s,a);
+  if(s.options.rp){
+    view.narration=narrator(s,a);
+    // Only self supplies a voice example. Another person's card can provide
+    // background but must not become a competing demonstration of dialogue.
+    for(const other of nearby)if(other.characterDescription)delete other.characterDescription.exampleDialogue;
+  }
   if(s.options.rp==='god'&&s.controlled===a.id)view.godKnowledge=godKnowledge(s,a);
   if(continueScene){
     view.continueScene=true;
@@ -147,6 +152,20 @@ export async function choose(config,s,a,asked,check,signal){
     const hits=known.filter(b=>b.name.toLowerCase()===name);
     return known.find(b=>b.id.toLowerCase()===name)?.id||(hits.length===1?hits[0].id:'');
   };
+  if(view.narration){
+    const speakers=[view.self,...known];
+    const who=label=>speakers.find(b=>b.id===label||b.name.toLowerCase()===label.toLowerCase());
+    const declared=who(short(v.actorId)||short(v.speaker));
+    if(declared&&declared.id!==a.id)throw Error('Model replied as another character. Retry the turn.');
+    for(const key of ['say','beat','after','act','reply','narration','behavior']){
+      if(typeof v[key]!=='string')continue;
+      const label=v[key].match(/^\s*([^:\n]{1,48}):\s*/);
+      const named=label&&who(label[1].trim());
+      if(!named)continue;
+      if(named.id!==a.id)throw Error('Model used another character’s speaker label. Retry the turn.');
+      v[key]=v[key].slice(label[0].length);
+    }
+  }
   const cmd=short(v.action,32).toLowerCase();
   const allowed=['self','wait','face','approach','away','hug','sit','stand','eat','exit','visit','use','cancel','interact','end'];
   if(c?.on.inventory)allowed.push('give','consume');
@@ -157,6 +176,13 @@ export async function choose(config,s,a,asked,check,signal){
     mood:short(v.mood,48),remember:short(v.remember,220),
     accept:typeof v.accept==='boolean'?v.accept:undefined,goal:short(v.goal,180),nextGoal:short(v.nextGoal,180),
     effect:view.allowedEffects.some(([id])=>id===v.effect)?v.effect:''};
+  if(s.options.rp){
+    for(const part of plan.parts)if(part.kind==='act')part.text=restrictBeat(s,a,fixNarration(s,a,part.text));
+    plan.parts=plan.parts.filter(p=>p.text);
+    plan.act=plan.parts.filter(p=>p.kind==='act').map(p=>p.text).join(' ');
+    const response=playerResponse(s,a,v,view);
+    if(response)plan.playerResponse=response;
+  }
   if(c){
     Object.assign(plan,proposal(v,c,view));
     plan.remember='';
@@ -167,13 +193,6 @@ export async function choose(config,s,a,asked,check,signal){
     if(!allowed.includes(cmd))plan.rejection='Unknown command';
     if(['give','consume'].includes(action)&&(!plan.item||action==='give'&&!present(target)))
       return {...plan,action:'wait',rejection:'Missing item or recipient'};
-  }
-  if(s.options.rp){
-    for(const part of plan.parts)if(part.kind==='act')part.text=restrictBeat(s,a,fixNarration(s,a,part.text));
-    plan.parts=plan.parts.filter(p=>p.text);
-    plan.act=plan.parts.filter(p=>p.kind==='act').map(p=>p.text).join(' ');
-    const response=playerResponse(s,a,v,view);
-    if(response)plan.playerResponse=response;
   }
   const other=resolve(v.relationship?.target);
   if((!c||c.on.relations&&c.flags.bonds)&&present(other)&&v.relationship?.delta){

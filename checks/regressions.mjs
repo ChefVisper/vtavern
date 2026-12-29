@@ -90,3 +90,60 @@ test('low AP stops routes on budget and continued routes spend only the next tur
   await advance(s,{},async()=>({action:'wait'}));act(s,{action:'continue'});
   assert.equal(p.x,36);assert.equal(remaining(p,s),0);
 });
+
+import {choose} from '../game/ai.js';
+import {record} from '../game/world.js';
+import {writingContext} from '../game/writing.js';
+import {settings} from '../game/director.js';
+import {prepare} from '../game/generation.js';
+function switchScene(){
+  const s=newWorld('home');
+  Object.assign(s.options,{vision:'all',hearing:'all',rp:'omniscient',clothing:'light'});
+  const {p,katie,alice}=s.people;
+  record(s,p,'You open the door.','act');
+  record(s,p,'Are you sure?','say','katie');
+  control(s,'alice');s.mainCharacter='alice';
+  act(s,{target:'katie',text:'You wave. "You can stay."'});
+  control(s,'p');s.mainCharacter='katie';
+  return {s,p,alice,katie};
+}
+test('switching main and control rebases old actions, pending cues, fact speakers and clothing without rewriting speech or the save',()=>{
+  const {s,alice,katie}=switchScene(),before=structuredClone(s);
+  for(const c of [undefined,settings({version:2})]){
+    const v=perception(s,katie,true,false,c);
+    assert.equal(v.self.name,'Katie');assert.equal(v.narration.person,2);
+    assert.equal(v.narration.actor,katie.id);assert.equal(v.narration.main,katie.id);
+    assert.equal(v.request.from,'alice');assert.equal(v.request.actions,'Alice waves.');
+    assert.equal(v.request.speech,'You can stay.');
+    assert.ok(v.history.some(e=>e.from==='p'&&e.text==='Traveler opens the door.'));
+    assert.match(v.nearby.find(b=>b.id==='p').clothing,/^# Traveler Clothing/);
+    assert.ok(v.recall.some(e=>e.text==='Traveler said “Are you sure?”'));
+    assert.equal(v.nearby.find(b=>b.id==='alice').characterDescription.exampleDialogue,undefined);
+    assert.equal(v.self.characterDescription.exampleDialogue,katie.example);
+    const {body}=prepare({...config,director:c},'',v,true);
+    assert.match(body.messages[0].content,/Self is main/);
+  }
+  const data=writingContext(s,alice.id,'');
+  assert.equal(data.narration.person,3);assert.equal(data.narration.actor,'alice');
+  assert.ok(data.recent.some(e=>e.from==='alice'&&e.text==='Alice waves.'));
+  assert.ok(data.recent.some(e=>e.from==='p'&&e.speaker==='Traveler'));
+  assert.equal(data.voice.example,alice.example);
+  assert.deepEqual(s,before);
+});
+test('switched NPC speaks only as self and narrator uses the pinned POV in both AI modes',async t=>{
+  const {s,alice,katie}=switchScene();
+  let reply={action:'wait',beat:'You wave.',say:'Alice: Are you sure?'};
+  t.mock.method(globalThis,'fetch',async()=>response(JSON.stringify(reply)));
+  for(const director of [undefined,settings({version:2})]){
+    const call=a=>choose({...config,director},s,a,false,false);
+    reply={action:'wait',beat:'You wave.',say:'Alice: Are you sure?'};
+    const d=await call(alice);
+    assert.equal(d.act,'Alice waves.');assert.equal(d.say,'Are you sure?');
+    reply={action:'wait',beat:'I step back.'};
+    assert.equal((await call(alice)).act,'Alice steps back.');
+    reply={action:'wait',beat:'She steps back.'};
+    assert.equal((await call(katie)).act,'You step back.');
+    reply={action:'wait',say:'Katie: My turn.'};
+    await assert.rejects(call(alice),/another character/);
+  }
+});

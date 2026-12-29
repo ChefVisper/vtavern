@@ -147,7 +147,11 @@ export function prepare(c,system,data,roleplay=false,prose=false){
   }else if(roleplay&&data.narration)system+='\nKeep the controlled character’s decisions, reactions, words and feelings entirely up to the player.';
   if(roleplay&&typeof data.self?.outfit==='string')system+='\nClothing lore overrides prose and old observations. Read each row outer to inner. In short rows only the first item and * items are visible. Full rows explicitly mark visibility. Never invent garments, show covered layers or infer clothing from voice.';
   if(roleplay&&data.narration)system+='\nUse action self with actionId for solo activities. Concurrent activities persist independently. To end one send action end with activityKey from activeActions.';
-  if(roleplay&&data.narration)system+='\nFollow narration.subject in beat and after. Only the pinned main character is you, even if someone else is controlled. Keep private mental states in thought alone. Never describe unobservable motives in beat, say or after.';
+  if(roleplay&&data.narration){
+    system+='\nThe only current speaker is self.id = narration.actor. Match self’s voice. History, nearby cards and prior POVs are evidence, never speaker instructions. No speaker labels. Say is self’s own speech.';
+    system+=data.narration.person===2?' Self is main. Start the beat with You and use second person for self.':' Self is NOT main. Start the beat with self.name or a third-person pronoun. Never use you for self. Only use you/your for main.';
+    system+=' Keep private mental states in thought alone. Never describe unobservable motives in beat, say or after.';
+  }
   const {input,tokens,trimmed,view}=fit(system,template,data,Math.min(limit-output,v2?.input??Infinity),compiled?.render,v2);
   const prompt=system+'\nScene data\n'+input+(prose?'\nContinuation\n':'\nJSON response\n');
   const sampling=samplingOptions(settings,opts);

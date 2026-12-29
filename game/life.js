@@ -1,3 +1,4 @@
+import {factText} from './perspective.js';
 import {traitRows,meaning,setTrait,shiftCustom} from './traits.js';
 import {clamp,clean,rates,kinds,personality} from './director.js';
 import {record,distance,tile,relation} from './world.js';
@@ -103,7 +104,7 @@ function memories(s,a,c,v){
   const words=str=>new Set(str.toLowerCase().match(/[\p{L}\d]{4,}/gu)||[]);
   const cues=words([v.place,v.request?.speech,v.request?.actions,v.self.goal,...v.nearby.map(b=>b.name),
     ...v.history.slice(-4).map(e=>e.text)].join(' '));
-  const entries=[...a.facts.filter(f=>c.flags.episode&&(!f.event||c.on.hearing)).map(f=>({text:f.text,turn:f.turn,kind:'episode'})),
+  const entries=[...a.facts.filter(f=>c.flags.episode&&(!f.event||c.on.hearing)).map(f=>({text:factText(s,f),turn:f.turn,kind:'episode'})),
     ...(a.life?.memories||[]).filter(f=>f.enabled!==false&&c.flags[f.kind])];
   const ranked=entries.map(f=>{
     let score=(f.importance??40)/20+(f.confidence??100)/100+3/(1+(s.turn-(f.turn??s.turn))/15);

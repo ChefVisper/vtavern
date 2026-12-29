@@ -33,8 +33,8 @@ export function readerLog(s){
 }
 export function narrator(s,a){
   const main=mainId(s);
-  return {actor:a.id,subject:a.id===main?'you':identity(s,a),person:a.id===main?2:3,
-    rule:'Narration only: you/your always means perspective.mainCharacter. Use third person for everyone else, including controlled if different. Quoted speech uses natural pronouns.'};
+  return {actor:a.id,speaker:identity(s,a),main,subject:a.id===main?'you':identity(s,a),person:a.id===main?2:3,
+    rule:'Only actor speaks and acts. In prose, you/your refers exclusively to main. '+(a.id===main?'Narrate this actor in second person.':'Narrate this actor in third person by name or pronoun.')+' Quoted speech uses natural pronouns.'};
 }
 // Correct unambiguous actor subjects without rewriting quotations or objects.
 const escapeRe=text=>text.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
@@ -42,6 +42,37 @@ function second(verb){
   const w=verb.toLowerCase();
   return {am:'are',is:'are',was:'were',has:'have',does:'do',goes:'go',says:'say',lies:'lie',dies:'die'}[w]||
     (/ies$/.test(w)?w.slice(0,-3)+'y':/(?:sh|ch|ss|x|zz)es$/.test(w)?w.slice(0,-2):/[^s]s$/.test(w)?w.slice(0,-1):w);
+}
+const present=/^(?:accept|answer|approach|ask|begin|blink|bring|call|catch|choose|close|come|cross|decide|do|drop|feel|find|fold|follow|get|give|glance|go|grab|grin|have|head|hear|hold|hug|kiss|laugh|lay|lean|leave|lift|look|lower|make|move|nod|notice|offer|open|pick|place|pull|push|raise|reach|reply|return|roll|run|say|see|shake|shift|shrug|sit|smile|speak|stand|stare|start|step|stop|take|tell|think|tilt|touch|try|turn|walk|want|watch|wave|whisper|wink|write)$/i;
+function third(verb){
+  const w=verb.toLowerCase();
+  const special={am:'is',are:'is',were:'was',have:'has',do:'does',go:'goes'};
+  if(Object.hasOwn(special,w))return special[w];
+  if(!present.test(w))return verb;
+  return /[^aeiou]y$/.test(w)?w.slice(0,-1)+'ies':/(?:s|x|ch|sh|z)$/.test(w)?w+'es':w+'s';
+}
+function explicitSubject(text,name,pattern){
+  return text.replace(pattern,(_,start,verb)=>start+name+' '+third(verb));
+}
+// Rebase old narrative references for the prompt only. The journal and
+// quotation text retain their original POV for editing and undo.
+export function eventText(s,e){
+  if(!e.pov||e.pov===mainId(s)||!['act','intent','scene'].includes(e.kind))return e.text;
+  const prior=s.people[e.pov],name=prior?identity(s,prior):'the former protagonist';
+  return explicitSubject(e.text,name,/(^|[.!?]\s+)you\s+([a-z]+)\b/giu)
+    .replace(/\b(?:yourself|yours|your|you)\b/gi,w=>/^yours?$/i.test(w)?name+'’s':name);
+}
+export function factText(s,f){
+  if(!f.event||!f.text.startsWith('You said “'))return f.text;
+  const speaker=s.people[f.from||s.log.find(e=>e.id===f.event)?.from];
+  return speaker?identity(s,speaker)+f.text.slice(3):f.text;
+}
+export function pendingActions(s,line){
+  if(!line?.actions||!line.events?.length)return line?.actions;
+  const parts=line.events.filter(e=>e.kind==='act');
+  if(!parts.length)return line.actions;
+  const old=parts.some(e=>e.pov&&e.pov!==mainId(s));
+  return old?parts.map(e=>eventText(s,e)).join(' ').slice(-2400):line.actions;
 }
 export function fixNarration(s,a,text){
   const main=s.people[mainId(s)],name=identity(s,main);
@@ -52,6 +83,14 @@ export function fixNarration(s,a,text){
   if(name!=='You'&&name!=='you'){
     const ref=new RegExp('(?<![\\p{L}\\d])'+escapeRe(name)+"(['’]s)?(?![\\p{L}\\d])",'gu');
     out=out.replace(ref,(_,poss)=>poss?'your':'you');
+  }
+  if(a.id!==main.id){
+    const actor=identity(s,a);
+    out=explicitSubject(out,actor,/(^|[.!?]\s+)I\s+([a-z]+)\b/gu);
+    // Beat's opening subject is the speaker. Keep object references to
+    // "you" and leave any later player decisions to the agency guard.
+    out=out.replace(/^You\s+([a-z]+)\b/iu,(match,verb)=>
+      present.test(verb)&&!/^(?:choose|decide|want|feel|think)$/i.test(verb)?actor+' '+third(verb):match);
   }
   return out;
 }
@@ -65,7 +104,7 @@ export function godKnowledge(s,a){
     intentions:b.life?.intent,thought:b.life?.thoughts?.findLast(t=>t.enabled!==false)?.text,
     knowledge:b.life?.memories?.filter(m=>m.enabled!==false).slice(-8).map(m=>m.text),pins:b.pins,
     feelings:b.relations,customFeelings:b.life?.feelings,needs:b.life?.needs,dna:b.life?.dna,
-    observations:b.memory.slice(-4).map(e=>e.text.slice(0,180))
+    observations:b.memory.slice(-4).map(e=>eventText(s,e).slice(0,180))
   }));
 }
 

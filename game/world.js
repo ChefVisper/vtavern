@@ -229,7 +229,7 @@ export function record(s,a,text,kind='scene',to='',random=Math.random){
         }else if(!seesGesture(s,witness,a,text))continue;
       }
       observed.add(witness.id);
-      if(a===playerOf(s)&&speech&&to===witness.id)remember(witness,entry.name+' said “'+text+'”',s.turn,{event:entry.id});
+      if(a===playerOf(s)&&speech&&to===witness.id)remember(witness,entry.name+' said “'+text+'”',s.turn,{event:entry.id,from:a.id});
       const memory={...entry};
       if(!byEar&&witness!==a&&!seesFace(s,witness,a))memory.backView=true;
       witness.memory.push(memory);if(witness.memory.length>32)witness.memory.shift();

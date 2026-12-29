@@ -980,13 +980,14 @@ async function extend(field,id,first){
   if(button.dataset.pending)return;
   const prefix=field.value,current=state,actor=writer.value,turn=state.turn,seq=state.sequence,rp=state.options.rp,controlled=state.controlled;
   if(prefix.length>=field.maxLength)return status('Message full.');
+  const pov=mainId(state);
   const abort=new AbortController(),stop=()=>abort.abort();
   if(first)panel.addEventListener('close',stop,{once:true});
   button.dataset.pending='1';button.disabled=true;button.textContent='Writing…';
   try{
     const result=await continueText(config,current,id,prefix,first,abort.signal);
     if(abort.signal.aborted||!field.isConnected||current!==state||field.value!==prefix||actor!==writer.value||
-       state.turn!==turn||state.sequence!==seq||rp!==state.options.rp||controlled!==state.controlled||!first&&(!lobby.hidden||busy))return;
+       state.turn!==turn||state.sequence!==seq||mainId(state)!==pov||rp!==state.options.rp||controlled!==state.controlled||!first&&(!lobby.hidden||busy))return;
     field.value=result.slice(0,field.maxLength);
     if(!first)draft(field.value);
     field.focus();field.setSelectionRange(field.value.length,field.value.length);
