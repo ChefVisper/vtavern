@@ -200,41 +200,57 @@ export function address(s,message,id){
   }
   return cast.filter(a=>chance(s,a,playerOf(s))>0&&range(a)).sort((a,b)=>distance(a,playerOf(s))-distance(b,playerOf(s)))[0];
 }
+// Match a player's explicit action, never a noun, a reported request or a
+// passing mention of a destination. Dialogue and User prose bypass this path.
 function narratedPlan(s,text,target,infer){
-  const t=fold(text);
-  if((session(s,playerOf(s))||playerOf(s).plan?.action==='interact')&&endsActivity(text))return {action:'end'};
-  const definition=activityCue(text,s);
-  if(definition?.self)return {action:'self',definition,label:definition.name};
-  if(definition&&target){
-    if(infer&&!namedAction(s,definition.name))return null;
-    return {action:'interact',target:target.id,label:definition.name,definition};
+  if(s.options.chatActions===false)return;
+  const p=playerOf(s),t=fold(text).trim().replace(/[.!…]+$/u,'').replaceAll('’',"'");
+  if(!t||/[?!.]/.test(t)||/\b(?:not|never|don't|didn't|won't|wouldn't|can't|maybe|if|whether|gitme|gitmiyorum)\b/u.test(t))return;
+  const name=fold(identity(s,p));
+  const body=t.startsWith(name+' ')?t.slice(name.length+1):t.replace(p.id===mainId(s)?/^(?:i|you) +/:/^i +/,'');
+  if((session(s,p)||p.plan?.action==='interact')&&/^(?:stop|end|quit|finish|let go|birak|bitir|dur)(?: (?:it|this|the activity))?$/.test(body))return {action:'end'};
+  const other=target&&fold(identity(s,target));
+  const startsWithOther=other&&body.startsWith(other+' ile ');
+  const activity=startsWithOther?body.slice(other.length+5):body;
+  const definition=activityCue(activity,s);
+  if(definition){
+    const aliases=[definition.name,...(definition.aliases||'').split(',')].map(v=>fold(v.trim())).filter(Boolean);
+    const clean=activity.replace(/^(?:start|begin) /,'');
+    const explicit=aliases.some(v=>clean===v||clean.startsWith(v+' '))||
+      /^(?:thumb wrestl|arm wrestl|danc(?:e|ing) with |play(?:ing)? chess|hold(?:ing)? hands|shake hands)/.test(clean);
+    if(explicit&&definition.self)return {action:'self',definition,label:definition.name};
+    if(explicit&&target&&(!infer||namedAction(s,definition.name)))
+      return {action:'interact',target:target.id,label:definition.name,definition};
   }
-  if(/\b(lie down|lie on|lay down|go to bed|get into bed|yataga yat|uzan)\b/.test(t)){
-    const a=playerOf(s);
-    const path=route(s,a,q=>tile(s,q.x,q.y).obj==='bed'&&(!occupant(s,q.x,q.y)||occupant(s,q.x,q.y)===a));
-    if(path){const {x,y}=path.at(-1)||a;return {action:'use',object:'bed',verb:'rest',x,y}}
+  if(/^(?:(?:lie|lay) down(?: on (?:the )?bed)?|lie on (?:the )?bed|go to bed|get into bed|yataga yat|uzan)$/.test(body)){
+    const path=route(s,p,q=>tile(s,q.x,q.y).obj==='bed'&&(!occupant(s,q.x,q.y)||occupant(s,q.x,q.y)===p));
+    if(path){const {x,y}=path.at(-1)||p;return {action:'use',object:'bed',verb:'rest',x,y}}
+    return;
   }
-  if(/\b(stand up|stands up|stood up)\b|ayaga kalk/.test(t))return {action:'stand'};
-  if(/\b(sit|sits|sat|otur)\b/.test(t))return {action:'sit'};
-  if(/\b(hug|hugs|hugged|embrace|embraced)\b|sarild/.test(t)&&target)return {action:'hug',target:target.id};
-  if(/\b(step back|steps back|back away|walk away)\b/.test(t)&&target)return {action:'away',target:target.id};
-  if(!/\b(walk|walked|walks|move|moved|go|went|head|approach|approached|run)\b|yuru|yaklas/.test(t))return null;
-  if(/outside|disari/.test(t))return {action:'exit'};
-  const room=matchRoom(s,text);
+  if(/^(?:(?:stand|stands|stood) up|ayaga kalk)$/.test(body))return {action:'stand'};
+  if(/^(?:(?:sit|sits|sat)(?: down)?(?: (?:on|in|at) (?:the |a )?(?:chair|table|sofa|bench))?|otur|oturuyorum)$/.test(body))return {action:'sit'};
+  if(target&&/^(?:hug|hugs|hugged|embrace|embraced)(?: |$)/.test(body)&&
+    ['',other,'her','him','them'].includes(body.replace(/^\w+\s*/,'')))return {action:'hug',target:target.id};
+  if(target&&/^(?:step back|steps back|back away|walk away)$/.test(body))return {action:'away',target:target.id};
+  const move=body.match(/^(?:(?:walk(?:ed|s)?|move(?:d|s)?|go|went|run|head(?:ed|s)?) (?:to|towards?|into|over to|for) |approach(?:ed|es)? )(.+)$/);
+  const turkish=body.match(/^(.+?) (?:dogru )?(?:yuru|yuruyorum|yurudum|yaklas|yaklasiyorum|git|gidiyorum)$/);
+  if(/^(?:go|walk|run|head) outside$|^disari (?:cik|git)$/.test(body))return {action:'exit'};
+  if(!move&&!turkish)return;
+  const dest=(move||turkish)[1].replace(/^(?:the|a|an) /,'').trim();
+  if(target&&(dest===other||['him','her','them'].includes(dest)||turkish&&[other+"'a",other+"'e",other+"'ya",other+"'ye"].includes(dest)))
+    return {action:'approach',target:target.id};
+  const room=zones(s).find(r=>fold(r.name)===dest)||
+    (turkish&&/^(?:mutfaga|banyoya|tuvalete|salona|balkona|koridora|yatak odasina|oturma odasina)$/.test(dest)&&matchRoom(s,dest));
   if(room)return {action:'visit',room:room.name};
-  const obj=Object.keys(objects).find(k=>t.includes(fold(objects[k]))||t.split(/\W+/).includes(k));
+  const obj=Object.keys(objects).find(k=>dest===fold(objects[k])||dest===k);
   if(obj){
-    const p=playerOf(s);
     const positions=[];
     for(let x=p.x-10;x<=p.x+10;x++)for(let y=p.y-10;y<=p.y+10;y++){
       if(tile(s,x,y)?.obj===obj&&sees(s,p,{x,y,node:p.node}))positions.push({x,y});
     }
     positions.sort((a,b)=>distance(p,a)-distance(p,b));
     if(positions[0])return {action:'visit',object:obj,...positions[0]};
-    return null;
   }
-  if(target&&(t.includes(fold(target.name))||/approach|toward|yaklas/.test(t)))return {action:'approach',target:target.id};
-  return null;
 }
 // Player input is applied immediately. An explicit End turn is the only
 // entry point for NPC turns, effect timers, the clock and AP replenishment.
@@ -272,7 +288,12 @@ function playerAction(s,input,c){
   for(const part of parts){
     if(part.kind==='act'){
       const move=narratedPlan(s,part.text,recipient,input.infer);
-      if(move&&(!execute(move)||p.plan||move.action==='end'))continue;
+      if(move&&(!execute(move)||p.plan||move.action==='end')){
+        // Preserve the typed line without reporting uncompleted movement as
+        // a witnessed fact or queueing the attempted action for a reply.
+        record(s,p,part.text,'intent');
+        continue;
+      }
     }
     const witnesses=record(s,p,part.text,part.kind,recipient?.id);
     if(!recipient||!witnesses.has(recipient.id)||!['say','act'].includes(part.kind))continue;

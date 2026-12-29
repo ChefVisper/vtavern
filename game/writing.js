@@ -4,7 +4,7 @@ import {queuePart} from './journal.js';
 import {parseLine,formatPart} from './roleplay.js';
 import {live,visibleToUser,narrator,godKnowledge,fixNarration,witnessed} from './perspective.js';
 import {clothingLore} from './appearance.js';
-import {request} from './providers.js';
+import {requestProse} from './providers.js';
 
 // Author prose is attributed to the selected actor for sensory delivery.
 // It never impersonates a player command or spends another actor's AP.
@@ -39,10 +39,10 @@ export function writingContext(s,id,prefix,first){
 }
 export async function continueText(config,s,id,prefix,first,signal){
   const data=writingContext(s,id,prefix,first);
-  const system='Complete a fictional chat message. Return JSON {"suffix":"only the new prose"}. Finish the exact prefix naturally without repeating it. Match its language and tense. Use plain actions, quoted dialogue, *sounds*. Use observable behavior only. You may decide for the controlled character in this draft alone. Respect narration.rule, outfit and recent evidence. Keep it to one brief beat.';
-  const v=await request(config,system,data,signal);
-  let suffix=typeof v.suffix==='string'?v.suffix.trim():'';
-  if(prefix.trim()&&suffix.startsWith(prefix.trim()))suffix=suffix.slice(prefix.trim().length).trim();
+  const system='Complete a fictional chat message. Return only the new prose as plain text. No JSON, speaker labels or code fences. Finish the exact prefix naturally without repeating it. Match its language and tense. Use plain actions, quoted dialogue, *sounds*. Use observable behavior only. You may decide for the controlled character in this draft alone. Respect narration.rule, outfit and recent evidence. Keep it to one brief beat.';
+  let suffix=(await requestProse(config,system,data,signal)).trim();
+  const echo=data.prefix.trim();
+  if(echo&&suffix.startsWith(echo))suffix=suffix.slice(echo.length).trim();
   if(!suffix)throw Error('The model returned no continuation.');
   return prefix+(prefix&&!/\s$/.test(prefix)&&!/^([,.!?]|[’'])/u.test(suffix)?' ':'')+suffix;
 }

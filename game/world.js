@@ -220,7 +220,7 @@ export function record(s,a,text,kind='scene',to='',random=Math.random){
   const observed=new Set();
   const speech=kind==='say',byEar=audible(kind);
   if(a){
-    const witnesses=byEar&&s.options.hearing==='all'?Object.values(s.people):local(s);
+    const witnesses=kind==='intent'?[a]:byEar&&s.options.hearing==='all'?Object.values(s.people):local(s);
     for(const witness of witnesses){
       if(a!==witness){
         if(byEar){

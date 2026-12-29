@@ -114,6 +114,7 @@ export function matchRoom(s,message){
 }
 export function invitation(s,message){
   const text=normalize(message).replaceAll('’',"'");
+  if(/\b(?:my|his|her|your|their|the) head\b|\b(?:not to|never) (?:go|walk|move)\b/.test(text))return;
   if(/^\s*(i|he|she|they|you)\s+(walk|go|head|move|approach)/.test(text))return;
   if(!/\b(go|going|meet|head|walk|come|lets|let's|follow|take me|join|find|want to|how about|hadi|gidelim|gecelim|gidek|gel|git|birlikte|bulusalim|gec|gidip|yapalim|dinlenelim|oturalim|istiyorum)\b/.test(text))return;
   return matchRoom(s,message);

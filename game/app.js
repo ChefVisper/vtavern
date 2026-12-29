@@ -143,6 +143,7 @@ function logRows(entries,editable=false){
     if(!a&&e.from)return divider+'<div class="ambient">'+esc(e.parts[0].name||'Former resident')+' · '+e.parts.map(t=>esc(formatPart(t))).join(' ')+edit+'</div>';
     if(!a)return divider+'<div class="ambient">'+icon('Wind',17)+'<span>'+esc(e.parts[0].text)+'</span>'+edit+'</div>';
     const prose=e.parts.map(t=>{
+      if(t.kind==='intent')return '<span class="narration">'+esc(t.text)+'</span>';
       if(t.kind==='thought')return '<span class="privateLine">Thought · '+esc(t.text)+'</span>';
       const style=t.kind==='say'?'spoken':t.kind==='act'?'narration':'cue';
       return '<span class="'+style+'">'+esc(formatPart(t))+'</span>';
@@ -686,6 +687,8 @@ function settingsDialog(){
   const o=state.options;
   form('Settings','Settings','<div id="general">'+
     row(select('AI system','engineVersion',[[1,'V1 · Classic'],[2,'V2 · Director']],director.version))+
+    row(check('Run explicit actions typed in Play chat','chatActions',o.chatActions!==false))+
+    sub('Recognizes direct actions such as “I walk to Alice.” Turn this off to keep Play chat narrative. Map and action buttons still work.')+
     row(check('Let NPC replies also write my character’s response','allowControl',o.allowControl))+
     sub('Off by default. Continue can decide for your character for one editable draft without changing this switch. Use User in chat to write another person’s visible actions and dialogue without switching control.')+
     row(select('Clothing lore','clothingLore',[['light','Light · outer to inner'],['full','Full · slots and descriptions']],o.clothing))+
@@ -721,6 +724,7 @@ function settingsDialog(){
       if(generation.maxTokens&&Math.min(generation.maxTokens,limits.outputCap)>=Math.min(generation.context??limits.values.context,limits.contextCap))throw Error('Max output must be smaller than Max context.');
       localStorage.setItem('vtavern:rp',d.rp);
       localStorage.setItem('vtavern:clothing',d.clothingLore);
+      o.chatActions=!!d.chatActions;
       o.allowControl=!!d.allowControl;
       localStorage.setItem('vtavern:allowControl',o.allowControl?'1':'0');
       o.clothing=d.clothingLore;

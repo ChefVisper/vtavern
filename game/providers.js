@@ -129,10 +129,27 @@ function correction(body,key){
   }
   return next;
 }
-function decode(answer,roleplay){
+// Continue is free-form prose. Accept the previous single-field envelope too,
+// including legacy replies with unescaped dialogue quotes or literal line breaks.
+function continuation(fenced){
+  if(!fenced.startsWith('{')&&!fenced.startsWith('['))return fenced;
+  let parsed;
+  try{parsed=JSON.parse(fenced)}
+  catch{
+    const legacy=fenced.match(/^\{\s*"(?:suffix|continuation|text)"\s*:\s*"([\s\S]*)"\s*[,]?\s*\}$/i);
+    if(legacy&&!/"\s*,\s*"[^"]+"\s*:/.test(legacy[1]))return legacy[1].replace(/\\(["\\nrt])/g,(_,c)=>({n:'\n',r:'\r',t:'\t'}[c]??c));
+  }
+  for(const key of ['suffix','continuation','text']){
+    if(typeof parsed?.[key]==='string')return parsed[key];
+  }
+  if(!parsed&&fenced.startsWith('[')&&!/^\[\s*[{"]/.test(fenced))return fenced;
+  throw Error('Incomplete continuation. Your draft is unchanged.');
+}
+function decode(answer,roleplay,prose){
   if(typeof answer!=='string'||!answer.trim())throw Error('Empty model response. Check Max output and Thinking effort.');
-  const text=answer.replace(/<think>[\s\S]*?<\/think>/gi,'').trim().replace(/^\x60{3}(json)?\s*|\s*\x60{3}$/gi,'').trim();
+  const text=answer.replace(/<think>[\s\S]*?<\/think>/gi,'').trim().replace(/^\x60{3}(?:json|text|plaintext|markdown|md)?\s*|\s*\x60{3}$/gi,'').trim();
   if(!text||/<\/?think>/i.test(text))throw Error('Incomplete reply. Increase Max output or reduce Thinking effort.');
+  if(prose)return continuation(text);
   if(roleplay&&!/[{}]/.test(text)&&!text.startsWith('[')&&!text.startsWith('\x60')){
     if(/^(?:no (?:sight|action)|target out of sight|wait|none)[.!]?$/i.test(text))return {action:'wait'};
     return {action:'wait',reply:text};
@@ -141,9 +158,11 @@ function decode(answer,roleplay){
   if(!out||typeof out!=='object'||Array.isArray(out))throw Error('Expected a JSON object');
   return out;
 }
-export async function request(c,system,data,abort=new AbortController().signal,roleplay=false){
+export const requestProse=(c,system,data,signal)=>generate(c,system,data,signal,false,true);
+export const request=(c,system,data,signal,roleplay=false)=>generate(c,system,data,signal,roleplay,false);
+async function generate(c,system,data,abort=new AbortController().signal,roleplay,prose){
   const k=c.provider,signal=AbortSignal.any([abort,AbortSignal.timeout(k==='horde'||['high','max'].includes(c.effort)?90000:45000)]);
-  const payload=prepare(c,system,data,roleplay);
+  const payload=prepare(c,system,data,roleplay,prose);
   const {body}=payload;
   if(roleplay){
     c.reserve?.(payload);
@@ -174,7 +193,7 @@ export async function request(c,system,data,abort=new AbortController().signal,r
     answer=text?choice?.text:choice?.message?.content;
     if(Array.isArray(answer))answer=answer.filter(p=>p?.type==='text'||p?.type==='output_text').map(p=>p.text).join('');
   }
-  const result=decode(answer,roleplay);
+  const result=decode(answer,roleplay,prose);
   if(roleplay&&c.received){
     const allowed=['action','beat','sound','say','after','reply','act','target','verb','room','objectRef','actionId','label','item','facing','accept','goal','nextGoal','remember','effect','relationship','needChanges','playerResponse','mood','intention','thought','memory','shareRumor'];
     c.received({response:Object.fromEntries(allowed.filter(k=>Object.hasOwn(result,k)).map(k=>[k,result[k]])),
