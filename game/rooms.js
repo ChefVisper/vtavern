@@ -15,14 +15,14 @@ const descriptions=[
   'Prepare food, cook, dine or make tea. Mutfak, yemek pişirmek, kahve, çay.',
   'Shared bathroom with a bathtub, shower and laundry. Banyo, duş.'
 ];
-const bounds=new Set(['wall','lamp','window','rail','door','open']);
-const threshold=o=>o==='door'||o==='open';
+export const boundary=o=>o==='wall'||o==='lamp'||o==='window'||o==='rail'||threshold(o);
+export const threshold=o=>o==='door'||o==='open';
 const computed=new WeakMap();
 export const invalidateRooms=s=>computed.delete(s.edits[s.node]);
 
 // A door remains a boundary even when open. Furniture belongs to the room.
 export function enclosure(s,x,y,n=s.node){
-  if(!inBounds(x,y)||bounds.has(tile(s,x,y,n).obj))throw Error('Choose an interior tile.');
+  if(!inBounds(x,y)||boundary(tile(s,x,y,n).obj))throw Error('Choose an interior tile.');
   const tiles=new Set([key(x,y)]),doors=new Set();
   for(const k of tiles){
     const x=k%SIZE,y=k>>6;
@@ -30,7 +30,11 @@ export function enclosure(s,x,y,n=s.node){
     for(const [dx,dy] of dirs){
       const nx=x+dx,ny=y+dy,obj=tile(s,nx,ny,n).obj;
       if(threshold(obj))doors.add(key(nx,ny));
-      if(!bounds.has(obj))tiles.add(key(nx,ny));
+      if(boundary(obj))continue;
+      // The open arch between Hall and Entry is a named area boundary.
+      // Renaming either side must not swallow the other one.
+      if(s.world==='home'&&dy&&Math.min(y,ny)===33&&roomAt(x,33)==='Hall'&&roomAt(x,34)==='Entry')continue;
+      tiles.add(key(nx,ny));
     }
   }
   if(!doors.size)throw Error('Add at least one door to the enclosed room.');
@@ -57,7 +61,7 @@ export function zones(s,n=s.node){
   if(s.world==='home')rooms.forEach(([name,l,t,r,b],i)=>{
     const tiles=new Set();
     for(let y=t;y<=b;y++)for(let x=l;x<=r;x++){
-      if(roomAt(x,y)===name&&!taken.has(key(x,y))&&!bounds.has(tile(s,x,y,n).obj))tiles.add(key(x,y));
+      if(roomAt(x,y)===name&&!taken.has(key(x,y))&&!boundary(tile(s,x,y,n).obj))tiles.add(key(x,y));
     }
     if(tiles.size&&!list.some(v=>normalize(v.name)===normalize(name)))
       list.push(describe({name,description:descriptions[i],tiles,builtin:true,node:n}));
@@ -65,7 +69,7 @@ export function zones(s,n=s.node){
   computed.set(edits,list);
   return list;
 }
-export const zoneAt=(s,p)=>zones(s,p.node??s.node).find(z=>z.tiles.has(key(p.x,p.y)));
+export const zoneAt=(s,p)=>inBounds(p.x,p.y)?zones(s,p.node??s.node).find(z=>z.tiles.has(key(p.x,p.y))):undefined;
 export function putTag(s,x,y,name,description){
   const {tiles}=enclosure(s,x,y);
   name=name.trim().slice(0,48);

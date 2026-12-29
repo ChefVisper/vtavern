@@ -12,15 +12,18 @@ const bounded=(n,lo,hi,base)=>Number.isFinite(n)?Math.min(hi,Math.max(lo,Math.ro
 export function visionSettings(s){
   const o=s.options;
   return {mode:['all','classic','advanced'].includes(o.vision)?o.vision:'advanced',
-    radius:bounded(o.visionRadius,0,8,2),range:bounded(o.visionRange,1,32,12),
+    partitions:o.visionPartitions!==false,radius:bounded(o.visionRadius,0,8,2),range:bounded(o.visionRange,1,32,12),
     angle:bounded(o.visionAngle,15,180,100)};
 }
 // Traverse grid boundaries in segment order. A wall itself is visible.
 // A ray exactly through a corner is blocked by two touching walls.
-function clear(s,a,x,y){
+function clear(s,a,x,y,partitions){
   let i=a.x,j=a.y;
   const dx=Math.abs(x-i),dy=Math.abs(y-j),sx=Math.sign(x-i),sy=Math.sign(y-j);
-  const wall=(u,v)=>tile(s,u,v,a.node)?.obj==='wall';
+  const wall=(u,v)=>{
+    const obj=tile(s,u,v,a.node)?.obj;
+    return obj==='wall'||partitions&&(obj==='door'||obj==='lamp');
+  };
   let u=1,v=1;
   while(i!==x||j!==y){
     const delta=u*dy-v*dx;
@@ -32,9 +35,9 @@ function clear(s,a,x,y){
   return true;
 }
 export function sightField(s,a){
-  const settings=visionSettings(s),{mode,radius,range,angle}=settings;
+  const settings=visionSettings(s),{mode,radius,range,angle,partitions}=settings;
   const edits=s.edits[a.node],sleep=a.effects?.some(e=>e.id==='sleep');
-  const signature=[a.x,a.y,a.facing,mode,radius,range,angle,!!sleep].join('/');
+  const signature=[a.x,a.y,a.facing,mode,radius,range,angle,partitions,!!sleep].join('/');
   let cache=fields.get(edits);
   if(!cache)fields.set(edits,cache=new Map());
   if(cache.has(signature))return cache.get(signature);
@@ -56,7 +59,7 @@ export function sightField(s,a){
     const close=Math.max(Math.abs(dx),Math.abs(dy))<=radius;
     const length=Math.hypot(dx,dy);
     if(!close&&(length>range||dx*fx+dy*fy+1e-8<length*threshold))continue;
-    if(clear(s,a,x,y))data[key(x,y)]=close?2:1;
+    if(clear(s,a,x,y,partitions))data[key(x,y)]=close?2:1;
   }
   return data;
 }

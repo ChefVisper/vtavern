@@ -1,12 +1,24 @@
 import {invalidateVision,seesGesture,seesFace} from './vision.js';
 import {clock,direction,identity,mainId} from './scene.js';
 import {initialActions} from './actions.js';
-import {zoneAt,invalidateRooms} from './rooms.js';
+import {zoneAt,invalidateRooms,boundary,threshold} from './rooms.js';
 import {chance,invalidateSound} from './hearing.js';
 import {audible,remember} from './roleplay.js';
 import {furnish,houseRegion,categories} from './house.js';
 export const nodes = s => s.world==='home'?houseRegion:s.world==='blank'?[{name:s.title||'Meadow',about:'Open ground',icon:'Trees',spawn:[32,32]}]:regions;
-export const locationName = (s,a) => zoneAt(s,a)?.name||(s.world==='home'?'Garden':nodes(s)[a.node].name);
+export function locationName(s,a){
+  const n=a.node??s.node;
+  if(threshold(tile(s,a.x,a.y,n)?.obj))return 'Doorway';
+  return zoneAt(s,a)?.name||(s.world==='home'?'Garden':nodes(s)[n].name);
+}
+export function doorSides(s,p){
+  const node=p.node??s.node,sides=new Set();
+  for(const [dx,dy] of dirs){
+    const x=p.x+dx,y=p.y+dy,t=tile(s,x,y,node);
+    if(t&&!boundary(t.obj))sides.add(locationName(s,{x,y,node}));
+  }
+  return [...sides];
+}
 // All coordinates are local to a node. Only edits, never generated terrain, enter a save.
 export const SIZE = 64;
 export const regions = [

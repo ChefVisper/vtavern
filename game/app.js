@@ -549,12 +549,13 @@ function visionControls(o){
   const v=visionSettings(state);
   return '<div id="vision" hidden>'+row(select('Vision mode','vision',[
     ['all','Everything'],['classic','Classic'],['advanced','Advanced']],v.mode))+
-    sub('Everything reveals the entire active region. Classic uses the forward half of a 10-step area with solid obstacles. Advanced combines a close square on all sides with a forward cone. Only walls block Advanced vision.')+
+    sub('Everything reveals the entire active region. Classic uses the forward half of a 10-step area with solid obstacles. Advanced combines a close square on all sides with a forward cone. Walls always block Advanced vision.')+
     '<div id="optics">'+[
       ['visionRadius','Close radius',v.radius,0,8,2],
       ['visionRange','Cone length',v.range,1,32,12],
       ['visionAngle','Cone angle',v.angle,15,180,100]
     ].map(([name,label,value,min,max,base])=>'<label>'+label+'<output></output><input type="range" name="'+name+'" min="'+min+'" max="'+max+'" value="'+value+'" data-base="'+base+'"></label>').join('')+
+    row(check('Closed doors and wall lamps block sight','visionPartitions',v.partitions))+
     row(btn('resetVision',icon('RotateCcw',15)+' Restore 2 tiles · 12 tiles · 100°'))+
     sub('Walking turns the cone. The square stays centered on the viewer. You can spot someone close behind you. Their face can still be turned away.')+'</div><hr>'+
     row(check('Show vision area on map','visionOverlay',o.visionOverlay))+
@@ -564,10 +565,10 @@ function visionControls(o){
 }
 function visionOptions(d){
   return {vision:d.vision,visionRadius:+d.visionRadius,visionRange:+d.visionRange,visionAngle:+d.visionAngle,
-    visionOverlay:!!d.visionOverlay,viewer:d.viewer};
+    visionPartitions:!!d.visionPartitions,visionOverlay:!!d.visionOverlay,viewer:d.viewer};
 }
 function wireVision(f){
-  const sliders=$('#optics').querySelectorAll('input');
+  const sliders=$('#optics').querySelectorAll('input[type=range]');
   for(const el of sliders){
     el.oninput=()=>{
       const side=2*Number(el.value)+1;
