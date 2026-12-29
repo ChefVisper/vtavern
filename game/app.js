@@ -28,7 +28,7 @@ import {visionSettings,sees} from './vision.js';
 import {profile as modelProfile,efforts} from './model-settings.js';
 import {providers,modelMetadata,listModels,configured,errorMessage} from './providers.js';
 import {playerOf,newWorld,nodes,locationName,distance,local,objects,occupant,tile,SIZE,paint,person,tiers,modes,slots,dimensions,relation} from './world.js';
-import {advance,act,teleport,control,removeActor,remaining,range,travel,addEffect,walkable,pathTo,fold} from './engine.js';
+import {advance,act,teleport,control,removeActor,maxAP,remaining,range,travel,addEffect,walkable,pathTo,fold} from './engine.js';
 import {viewport} from './view.js';
 import {icon} from './icons.js';
 import {texture,colors,portrait} from './art.js';
@@ -155,7 +155,7 @@ let focusedActivity='';
 function render(){
   const p=player(),cast=shownCast(),now=clock(state);
   $('#mini .nodes').innerHTML=nodes(state).map((r,i)=>'<span class="'+(i===state.node?'here':'')+'" title="'+esc(r.name)+'">'+icon(r.icon,12)+'</span>').join('');
-  $('#place').innerHTML='<strong>'+icon('MapPin',17)+esc(locationName(state,p))+'</strong><small>'+icon('Crosshair',13)+p.x+', '+p.y+' &nbsp;·&nbsp; '+icon('Footprints',13)+remaining(p)+' AP'+(p.id==='p'?'':' · '+esc(p.name))+'</small>';
+  $('#place').innerHTML='<strong>'+icon('MapPin',17)+esc(locationName(state,p))+'</strong><small>'+icon('Crosshair',13)+p.x+', '+p.y+' &nbsp;·&nbsp; '+icon('Footprints',13)+remaining(p,state)+' AP'+(p.id==='p'?'':' · '+esc(p.name))+'</small>';
   if(editing)$('#place').innerHTML='<strong>'+icon('MapPin',17)+esc(nodes(state)[state.node].name)+'</strong><small>Start as '+esc(p.name)+'</small>';
   const activity=activityState(state,p),hud=$('#activity');
   const visible=activity&&['active','approaching'].includes(activity.status);
@@ -192,11 +192,11 @@ function render(){
   for(const b of document.querySelectorAll('nav button'))b.classList.toggle('active',b.dataset.do===(building?'build':'map'));
   const unsaved=state.discoveries?.some(o=>!namedAction(state,o.name));
   $('nav [data-do=book]').classList.toggle('hasDraft',!!unsaved);
-  for(const b of document.querySelectorAll('#chat button'))b.disabled=busy||building||!range(p);
-  message.disabled=busy||building||!range(p);
+  for(const b of document.querySelectorAll('#chat button'))b.disabled=busy||building||!range(p,state);
+  message.disabled=busy||building||!range(p,state);
   $('#end').disabled=building;
   $('#end').title='End turn (Space)';
-  $('[data-do=continue]').hidden=busy||building||!p.plan||!remaining(p);
+  $('[data-do=continue]').hidden=busy||building||!p.plan||!remaining(p,state);
   for(const b of document.querySelectorAll('[data-do=back]'))b.disabled=busy||!historyLog.at;
   for(const b of document.querySelectorAll('[data-do=forward]'))b.disabled=busy||historyLog.at===historyLog.frames.length-1;
   $('[data-do=retry]').disabled=busy||building||!historyLog.canRetry;
@@ -221,7 +221,7 @@ async function turn(input={},retry=false){
   if(input.text||input.action){
     if(input.text)input.infer=true;
     const p=player(),x=p.x;
-    if(!range(p))return toast('End your turn until awake.');
+    if(!range(p,state))return toast('End your turn until awake.');
     if(!act(state,input,activeDirector())){
       commit('action');return toast('No usable route or interaction here.');
     }
@@ -231,7 +231,7 @@ async function turn(input={},retry=false){
     if((state.discoveries||[]).length>before)toast('New draft · Catalog → Actions');
     else if(input.action==='interact'&&p.lastActivity?.turn===state.turn&&p.lastActivity.status==='completed'&&!p.plan)
       toast(p.lastActivity.name+' · '+state.people[p.lastActivity.with].name+' · Completed');
-    else if(!input.text&&p.plan&&!remaining(p))toast('Out of AP. End turn, then continue the route.');
+    else if(!input.text&&p.plan&&!remaining(p,state))toast('Out of AP. End turn, then continue the route.');
     return;
   }
   if(!configured(config))return dialog('AI setup required','Settings',sub('Choose a provider and model to advance the turn. Your current actions are saved.')+row(btn('settings','Open settings','primary')));
@@ -292,7 +292,7 @@ function tap(q){
   }
   if(a&&visibleToUser(state,a))return profile(a.id);
   if(editing)return toast('Use Build to place objects or Characters to set starting positions.');
-  if(!range(p))return toast('End your turn until awake.');
+  if(!range(p,state))return toast('End your turn until awake.');
   const actions=objectActions(t);
   if(actions.length){
     dialog(objects[t.obj],['open','door'].includes(t.obj)?'DoorOpen':'Hand',
@@ -687,6 +687,8 @@ function settingsDialog(){
   const o=state.options;
   form('Settings','Settings','<div id="general">'+
     row(select('AI system','engineVersion',[[1,'V1 · Classic'],[2,'V2 · Director']],director.version))+
+    row('<label>Max AP per turn<input required type="number" name="maxAP" min="1" step="1" value="'+maxAP(state)+'"></label>')+
+    sub('Each character starts with this movement budget. Default 6. Changing the limit keeps points already spent. Fatigue, injury and sleep still apply.')+
     row(check('Run explicit actions typed in Play chat','chatActions',o.chatActions!==false))+
     sub('Recognizes direct actions such as “I walk to Alice.” Turn this off to keep Play chat narrative. Map and action buttons still work.')+
     row(check('Let NPC replies also write my character’s response','allowControl',o.allowControl))+
@@ -718,12 +720,14 @@ function settingsDialog(){
     row(select('Listener','listener',[['','All local NPCs'],...shownCast().map(a=>[a.id,a.name])],o.listener))+
     '<div class="scale"></div><div class="legend"><span>Silent</span><span>Unlikely</span><span>Certain</span></div>'+
     sub('The combined map shows the best chance among local NPCs. Each listener rolls once per spoken line. Hearing does not force a reply.')+'</div>'+visionControls(o)+generationTabs()+'<div id="director" hidden></div>',async d=>{
+      if(!Number.isSafeInteger(+d.maxAP)||+d.maxAP<1)throw Error('Max AP must be a positive whole number.');
       endpoint(d.url);
       const generation=generationFields(f,d),capabilities=modelMetadata(d,config);
       const limits=modelProfile({...d,capabilities});
       if(generation.maxTokens&&Math.min(generation.maxTokens,limits.outputCap)>=Math.min(generation.context??limits.values.context,limits.contextCap))throw Error('Max output must be smaller than Max context.');
       localStorage.setItem('vtavern:rp',d.rp);
       localStorage.setItem('vtavern:clothing',d.clothingLore);
+      o.maxAP=+d.maxAP;
       o.chatActions=!!d.chatActions;
       o.allowControl=!!d.allowControl;
       localStorage.setItem('vtavern:allowControl',o.allowControl?'1':'0');
@@ -1090,7 +1094,7 @@ function profile(id,tab=0){
     const summary=current?'<hr><h3>'+esc(current.name)+' · '+esc(current.status)+'</h3>'+
       sub(esc(current.with==='self'?'Self':state.people[current.with]?.name||'Former partner')+' · '+current.turns+' turn'+(current.turns===1?'':'s')+
         (current.reason?' · '+esc(current.reason):'')):'';
-    html=row(face(a)+'<div class="grow"><strong>'+esc(identity(state,a))+(mainId(state)===id?' · Main':'')+(a.lying?' · Lying down':'')+'</strong><br><small>'+esc(locationName(state,a))+' · '+a.x+', '+a.y+' · '+remaining(a)+' AP</small></div>'+
+    html=row(face(a)+'<div class="grow"><strong>'+esc(identity(state,a))+(mainId(state)===id?' · Main':'')+(a.lying?' · Lying down':'')+'</strong><br><small>'+esc(locationName(state,a))+' · '+a.x+', '+a.y+' · '+remaining(a,state)+' AP</small></div>'+
       (!editing&&a.node===state.node&&a!==player()?btn('talk:'+id,icon('MessageCircle',16)+' Talk','primary'):''))+summary+
       '<div class="sceneTools">'+btn('placeActor:'+id,icon('Crosshair',16)+(editing?' Set position':' Teleport'))+
       btn('facing:'+id,facingIcon(a.facing)+' Face '+bearings[a.facing][2],'','Face direction · 0 AP')+

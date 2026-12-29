@@ -57,3 +57,36 @@ test('an explicit long route retains the typed intent, and Play chat inference c
     }
   }
 });
+
+import {maxAP,range,addEffect} from '../game/engine.js';
+import {perception} from '../game/ai.js';
+import {upgrade} from '../game/saves.js';
+test('Max AP follows each save, spent points, switches, physical conditions, AI and turn resets',async()=>{
+  const s=newWorld(),{p,alice}=s.people;
+  assert.equal(maxAP(s),6);
+  for(const invalid of [null,0,-1,2.3,NaN,'200']){s.options.maxAP=invalid;assert.equal(maxAP(s),6)}
+  s.options.maxAP=12;
+  act(s,{action:'walk',x:33,y:33});
+  assert.equal(remaining(p,s),11);
+  assert.ok(control(s,'alice'));assert.equal(remaining(alice,s),12);
+  assert.equal(perception(s,p,false,false).movement,11);
+  assert.ok(control(s,'p'));assert.equal(remaining(p,s),11);
+  s.options.maxAP=1;
+  assert.equal(remaining(p,s),0);
+  act(s,{text:'"Still awake."'});assert.equal(s.log.at(-1).text,'Still awake.');
+  s.options.maxAP=12;assert.equal(remaining(p,s),11);
+  const stored=upgrade(JSON.parse(JSON.stringify(s)));
+  assert.equal(remaining(stored.people.p,stored),11);
+  await advance(s,{},async()=>({action:'wait'}));assert.equal(remaining(p,s),12);
+  addEffect(s,alice,'tired',2);assert.equal(range(alice,s),10);
+  addEffect(s,alice,'leg',2);assert.equal(range(alice,s),1);
+  addEffect(s,alice,'sleep',2);assert.equal(range(alice,s),0);
+});
+test('low AP stops routes on budget and continued routes spend only the next turn allowance',async()=>{
+  const s=newWorld('blank'),p=s.people.p;s.options.maxAP=2;
+  act(s,{action:'walk',x:42,y:32});
+  assert.equal(p.x,34);assert.equal(remaining(p,s),0);
+  act(s,{action:'continue'});assert.equal(p.x,34);
+  await advance(s,{},async()=>({action:'wait'}));act(s,{action:'continue'});
+  assert.equal(p.x,36);assert.equal(remaining(p,s),0);
+});

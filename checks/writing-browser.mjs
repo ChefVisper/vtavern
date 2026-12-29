@@ -25,7 +25,15 @@ try{
     await page.goto('http://127.0.0.1:'+process.env.PORT);
     await click('startGame');await close();
     await click('settings');await page.fill('[name=model]','test');await page.fill('[name=key]','fake');
+    assert.equal(await page.inputValue('[name=maxAP]'),'6');
+    await page.fill('[name=maxAP]','14');
     await page.selectOption('[name=engineVersion]','2');await close();
+    assert.match(await page.innerText('#place'),/14 AP/);
+    await page.reload();await page.click('.continueGame');await page.waitForSelector('#turn strong');
+    assert.match(await page.innerText('#place'),/14 AP/);
+    await page.fill('#message','I tilt my head toward Alice.');await page.click('#chat .compose button');
+    assert.match(await page.innerText('#place'),/14 AP/);
+    assert.match(await page.innerText('#log'),/tilt my head toward Alice/);
     await click('person:alice');await click('person:alice:1');await click('trait:alice:needs');
     await page.click('[data-draft=needs]');await page.waitForFunction(()=>document.querySelector('[data-key=name]').value==='Sunlight');
     assert.ok(await fit());await page.check('[data-key=global]');await submit();

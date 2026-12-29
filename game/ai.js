@@ -9,7 +9,7 @@ import {matchAction,namedAction,temporaryAction} from './actions.js';
 import {activityList,activityState,actionName,interruption} from './interactions.js';
 import {local,SIZE,tile,relation,dimensions,locationName,distance} from './world.js';
 import {zones,invitation} from './rooms.js';
-import {range,addEffect} from './engine.js';
+import {remaining,addEffect} from './engine.js';
 import {objectActions} from './objects.js';
 import {rules} from './prompt.js';
 import {recall,modelReply} from './roleplay.js';
@@ -115,7 +115,7 @@ export function perception(s,a,asked,check,director){
     activity:active,latestInstruction:request?.directive||interruption(request?.speech||''),
     commitment:a.task,route:a.plan,variation:s.retry,direction:short(s.direction,800),
     voices,heard:heard.length?heard:undefined,
-    notes:short(s.notes,1800),pinned:short(a.pins,2000),recall:c?[]:recall(a).map(({text,turn})=>({text,turn})),sitting:a.seated,turn:s.turn,position:[a.x,a.y],movement:range(a),
+    notes:short(s.notes,1800),pinned:short(a.pins,2000),recall:c?[]:recall(a).map(({text,turn})=>({text,turn})),sitting:a.seated,turn:s.turn,position:[a.x,a.y],movement:remaining(a,s),
     directlyAddressed:direct,nearby,objects:seen,history:c&&!c.on.history?[]:a.memory.slice(c?-32:-12).map(({id,pov,...e})=>({...e,previousPOV:pov&&pov!==mainId(s)?pov:undefined,
       name:s.people[e.from]?identity(s,s.people[e.from]):e.name,text:short(e.text,1300)})),
     allowedEffects:check&&!a.locked.effects?Object.entries(s.catalog.effects).map(([id,v])=>[id,v.desc]):[]};
