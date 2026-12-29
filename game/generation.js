@@ -62,7 +62,7 @@ function fit(system,template,data,budget,custom,v2){
     // Keep all names but drop clothing descriptions for background actors first.
     const focus=view.request?.from||view.activity?.with||view.controlled;
     for(const b of view.nearby)if(b.id!==focus){
-      for(const item of Object.values(b.clothing||{}))delete item.detail;
+      if(typeof b.clothing!=='string')for(const item of Object.values(b.clothing||{}))delete item.detail;
     }
     // Retain useful scene objects before spending space on long biographies of bystanders.
     for(const b of view.nearby){

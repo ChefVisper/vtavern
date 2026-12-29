@@ -1,3 +1,4 @@
+import {sightField} from './vision.js';
 import {visibleToUser,live} from './perspective.js';
 import {furniture} from './furniture.js';
 import {playerOf,noise,tile,local,SIZE,regions} from './world.js';
@@ -194,8 +195,10 @@ export function drawTerrain(ctx,s,x,y,n,left,top,size,lights){
     lights.push([left+size*.5,top+size*.45,obj==='hearth'||obj==='fire'?3.3:2.3]);
 }
 export function mini(ctx,s){
-  const z=ctx.canvas.width/SIZE;
+  const z=ctx.canvas.width/SIZE,sight=live(s)?sightField(s,playerOf(s)):null;
+  if(sight){ctx.fillStyle='#141519';ctx.fillRect(0,0,ctx.canvas.width,ctx.canvas.height)}
   for(let y=0;y<SIZE;y++)for(let x=0;x<SIZE;x++){
+    if(sight&&!sight[y*SIZE+x])continue;
     const t=tile(s,x,y);
     ctx.fillStyle=({wall:'#82808a',door:'#f4c793',tree:'#1f302e',window:'#8ea7b9',shelf:'#86726b',lamp:'#f7bb65'})[t.obj]||
       ({grass:'#37423f',floor:'#9c7251',stone:'#797573',rug:'#ab4c40',runner:'#4e8994',parquet:'#ad7f56',ceramic:'#afa295'})[t.terrain];

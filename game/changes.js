@@ -22,6 +22,7 @@ export function changes(s,before,source='Manual edit',causes=new Map(),group='')
     function add(section,values,target='',reason=source){
       if(!values.length)return;
       const cause=causes.get(id);
+      if(section==='Feelings'&&values.length===1&&values[0][0]==='Familiarity')reason='Heard a direct reply';
       if(section==='Feelings'&&cause?.target===target&&cause.reason)reason=cause.reason;
       const row={turn:s.turn,id,section,target,values,reason};
       const last=list.at(-1);

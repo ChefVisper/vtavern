@@ -29,7 +29,8 @@ export function writingContext(s,id,prefix,first){
   const a=s.people[id]||s.people[s.controlled],p=s.people[s.controlled];
   const observer=live(s)?p:a;
   const end=first?s.log.indexOf(first):s.log.length;
-  const recent=s.log.slice(0,end).filter(e=>witnessed(e,observer.id)).slice(-10)
+  const allKnown=s.options.rp==='god'&&a===p;
+  const recent=s.log.slice(0,end).filter(e=>allKnown||witnessed(e,observer.id)).slice(-10)
     .map(e=>({speaker:e.name,text:formatPart(e).slice(0,420)}));
   return {prefix:prefix.slice(-2400),recent,main:identity(s,s.people[mainId(s)]),narration:narrator(s,a),
     actor:identity(s,a),controlled:identity(s,p),godKnowledge:!first&&godKnowledge(s,a)||undefined,

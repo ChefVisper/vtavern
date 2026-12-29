@@ -382,3 +382,11 @@ test('NPC choices for player are filtered by default, optional responses use the
   await advance(s,{},()=>richer,c);
   assert.ok(s.log.some(e=>e.from==='p'&&e.text==='You take the cup.'));
 });
+
+test('an ongoing solo action does not skip AI for an empty End Turn',async()=>{
+  const {s,p}=setup(),c=options({mode:'economy'});let calls=0;
+  act(s,{action:'self',definition:s.catalog.actions.brushTeeth},c);
+  await advance(s,{},wait,c);
+  await advance(s,{target:'alice'},()=>{calls++;return wait()},c);
+  assert.equal(calls,1);assert.equal(sessions(s,p).length,1);
+});

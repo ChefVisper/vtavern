@@ -1,5 +1,5 @@
 import {visibleToUser,live} from './perspective.js';
-import {visionMap} from './vision.js';
+import {visionMap,sightField} from './vision.js';
 import {bearings,identity,clock} from './scene.js';
 import {hearingMap} from './hearing.js';
 import {zones} from './rooms.js';
@@ -40,11 +40,12 @@ export function viewport(board,get,tap,placing=()=>false){
     cx=Math.max(0,Math.min(SIZE,cx));cy=Math.max(0,Math.min(SIZE,cy));
     left=Math.round(w/2-cx*z);top=Math.round(h/2-cy*z);
     ctx.fillStyle='#141519';ctx.fillRect(0,0,w,h);
-    const lights=[];
+    const lights=[],sight=live(s)?sightField(s,playerOf(s)):null;
     for(let ix=Math.floor(-left/z);ix<(w-left)/z;ix++){
       const shift=Math.floor(ix/SIZE),n=s.node+shift;
-      if(shift&&(!s.options.neighbors||Math.abs(shift)>1||!nodes(s)[n]))continue;
+      if(shift&&(sight||!s.options.neighbors||Math.abs(shift)>1||!nodes(s)[n]))continue;
       for(let y=Math.max(0,Math.floor(-top/z));y<Math.min(SIZE,(h-top)/z);y++){
+        if(sight&&!sight[y*SIZE+ix])continue;
         drawTerrain(ctx,s,ix-shift*SIZE,y,n,left+ix*z,top+y*z,z,lights);
       }
     }
@@ -97,6 +98,7 @@ export function viewport(board,get,tap,placing=()=>false){
     }
     if(building||s.options.roomNames){
       for(const room of zones(s)){
+        if(sight&&!sight[Math.round(room.cy)*SIZE+Math.round(room.cx)])continue;
         const x=left+(room.cx+.5)*z,y=top+(room.cy+.5)*z;
         const name=room.name.slice(0,25);
         ctx.font='600 12px system-ui';ctx.textAlign='center';

@@ -24,7 +24,7 @@ import {zones,enclosure,putTag,removeTag,zoneAt} from './rooms.js';
 import {objectActions} from './objects.js';
 import {Timeline} from './history.js';
 import {categories} from './house.js';
-import {visionSettings} from './vision.js';
+import {visionSettings,sees} from './vision.js';
 import {profile as modelProfile,efforts} from './model-settings.js';
 import {providers,modelMetadata,listModels,configured,errorMessage} from './providers.js';
 import {playerOf,newWorld,nodes,locationName,distance,local,objects,occupant,tile,SIZE,paint,person,tiers,modes,slots,dimensions,relation} from './world.js';
@@ -183,7 +183,7 @@ function render(){
   target.innerHTML=options([['','Everyone'],...cast.filter(a=>a!==p).map(a=>[a.id,identity(state,a)])],old);
   const status=activeDirector()?'V2 · '+director.mode+(director.on.weather?' · '+weather(state,director):''):'AI ready';
   $('#mode').textContent=configured(config)?status:'Set up AI';
-  const rows=readerLog(state),log=$('#log'),logKey=JSON.stringify([rows,state.order.map(id=>identity(state,state.people[id]))]);
+  const rows=activeDirector()?.on.thoughts?readerLog(state):visibleLog(state),log=$('#log'),logKey=JSON.stringify([rows,state.order.map(id=>identity(state,state.people[id]))]);
   if(logKey!==render.lastLog){
     render.lastLog=logKey;log.innerHTML=logRows(rows,true);log.scrollTop=log.scrollHeight;
   }
@@ -282,6 +282,7 @@ function tap(q){
   if(busy)return;
   const {x,y}=q,t=tile(state,x,y),a=occupant(state,x,y),p=player();
   if(!t)return toast('Open the mini map to travel.');
+  if(livePlay()&&!sees(state,p,{x,y,node:p.node}))return toast('Outside your field of view.');
   if(placing)return positionAt(x,y);
   if(building){
     if(tagging)return labelRoom(x,y);
@@ -433,7 +434,8 @@ function changesPanel(){
       }).join('')+'</div><small>Reason · '+esc(r.reason)+'</small></article>').join('')||sub('No score changes yet.')));
 }
 function logEditor(ids){
-  const group=ids.split(',').map(id=>state.log.find(e=>e.id===+id)).filter(Boolean);
+  const visible=visibleLog(state);
+  const group=ids.split(',').map(id=>visible.find(e=>e.id===+id)).filter(Boolean);
   if(!group.length)return;
   const first=group[0];
   form('Edit message','Pencil',row('<strong>'+esc(first.name||'Scene')+'</strong><small>Turn '+first.turn+(first.time?' · '+first.time:'')+'</small>')+
@@ -506,7 +508,7 @@ function mapDialog(){
   dialog('Region map','Map', '<canvas id="bigmap" width="128" height="128"></canvas>'+
     sub('Each region spans 64 × 64 tiles. Inactive regions are paused.')+list(nodes(state).map((r,i)=>
       btn('go:'+i,icon(r.icon,22)+'<span><strong>' +esc(r.name)+'</strong><small>'+esc(r.about)+'</small></span><small class="push">'+(state.node===i?(editing?'Editing':'You are here'):(editing?'Edit region':'Fast travel'))+'</small>',state.node===i?'active':'')).join('')));
-  if(!editing&&zones(state).length){
+  if(!editing&&!livePlay()&&zones(state).length){
     const guide=document.createElement('div');guide.className='roomguide';
     guide.innerHTML='<h3>Walk to a room</h3>'+row(zones(state).map(({name,description},i)=>btn('room:'+i,esc(name),'',description)).join(''));
     $('.content').append(guide);
@@ -555,7 +557,7 @@ function visionControls(o){
     row(btn('resetVision',icon('RotateCcw',15)+' Restore 2 tiles · 12 tiles · 100°'))+
     sub('Walking turns the cone. The square stays centered on the viewer. You can spot someone close behind you. Their face can still be turned away.')+'</div><hr>'+
     row(check('Show vision area on map','visionOverlay',o.visionOverlay))+
-    row(select('Viewer','viewer',[['','All local NPCs'],...local(state).map(a=>[a.id,identity(state,a)])],o.viewer))+
+    row(select('Viewer','viewer',[['','All local NPCs'],...shownCast().map(a=>[a.id,identity(state,a)])],o.viewer))+
     '<div class="visionKey"><span>Unseen</span><span>Visible</span><span>Close</span></div>'+
     sub('Outlines mark the selected viewers. The combined view shows any tile seen by at least one local NPC. Only one map overlay can be shown at once. Hearing stays independent.')+'</div>';
 }
@@ -639,7 +641,7 @@ function wireGeneration(f){
       const fields=Object.fromEntries(new FormData($('#panel form')));
       const c={director:studio.collect(),provider:fields.provider,model:fields.model.trim(),effort:fields.effort,capabilities:modelMetadata(fields,config),generation:generationFields(f,fields)};
       const a=state.people[fields.previewActor],interval=Number(fields.interval);
-      const preview={...state,options:{...state.options,clothing:fields.clothingLore,...visionOptions(fields)}};
+      const preview={...state,options:{...state.options,clothing:fields.clothingLore,rp:fields.rp,allowControl:!!fields.allowControl,...visionOptions(fields)}};
       const scene=perception(preview,a,!!state.pending[a.id],interval>0&&(state.rounds[state.node]+1)%interval===0,c.director);
       show(a.name+' · Preview',prepare(c,rules,scene,true));
     }catch(err){estimate.textContent=err.message}
@@ -723,7 +725,7 @@ function settingsDialog(){
       localStorage.setItem('vtavern:allowControl',o.allowControl?'1':'0');
       o.clothing=d.clothingLore;
       if(!editing)o.rp=d.rp;
-      if(d.rp==='live'){traces.length=0;lastRequests.clear()}
+      if(d.rp==='live'){traces.length=0;lastRequests.clear();if(building&&!editing)build(false)}
       const priorVersion=director.version;
       director=studio.save();
       if(director.version!==priorVersion||director.version===2&&!director.flags.inspector){traces.length=0;lastRequests.clear()}
@@ -887,7 +889,8 @@ function handle(action){
     case 'grid':state.options.grid=!state.options.grid;return commit();
     case 'focus':main.classList.toggle('focus');break;
     case 'expand':main.classList.toggle('expanded');$('#log').scrollTop=$('#log').scrollHeight;break;
-    case 'build':case 'done':main.classList.remove('expanded');return build(!building);
+    case 'build':case 'done':if(livePlay()&&!building)return toast('Switch out of Live to edit the world.');
+      main.classList.remove('expanded');return build(!building);
     case 'undo':if(historyLog.current.kind==='build')restore(historyLog.at-1);return;
     case 'brush':tagging=false;brush=id;
       for(const el of document.querySelectorAll('#buildbar button'))el.classList.toggle('active',el.dataset.do===action);
@@ -966,21 +969,22 @@ async function extend(field,id,first){
   const button=$(first?'[data-do^="extendLog"]':'[data-do="continueText"]');
   const status=text=>first?$('.error').textContent=text:toast(text);
   if(!configured(config))return status('Choose a model in Settings first.');
-  const prefix=field.value,current=state,actor=writer.value,turn=state.turn,seq=state.sequence;
+  if(button.dataset.pending)return;
+  const prefix=field.value,current=state,actor=writer.value,turn=state.turn,seq=state.sequence,rp=state.options.rp,controlled=state.controlled;
   if(prefix.length>=field.maxLength)return status('Message full.');
   const abort=new AbortController(),stop=()=>abort.abort();
   if(first)panel.addEventListener('close',stop,{once:true});
-  button.disabled=true;button.textContent='Writing…';
+  button.dataset.pending='1';button.disabled=true;button.textContent='Writing…';
   try{
     const result=await continueText(config,current,id,prefix,first,abort.signal);
     if(abort.signal.aborted||!field.isConnected||current!==state||field.value!==prefix||actor!==writer.value||
-       state.turn!==turn||state.sequence!==seq||!first&&(!lobby.hidden||busy))return;
+       state.turn!==turn||state.sequence!==seq||rp!==state.options.rp||controlled!==state.controlled||!first&&(!lobby.hidden||busy))return;
     field.value=result.slice(0,field.maxLength);
     if(!first)draft(field.value);
     field.focus();field.setSelectionRange(field.value.length,field.value.length);
     field.scrollTop=field.scrollHeight;field.scrollLeft=field.scrollWidth;
   }catch(e){if(!abort.signal.aborted&&field.isConnected)status(errorMessage(e))}
-  finally{panel.removeEventListener('close',stop);button.textContent='Continue';button.disabled=busy}
+  finally{panel.removeEventListener('close',stop);delete button.dataset.pending;button.textContent='Continue';button.disabled=busy}
 }
 $('#chat').onsubmit=e=>{
   e.preventDefault();
@@ -1099,7 +1103,7 @@ function profile(id,tab=0){
       else if(tile(state,a.x,a.y)?.obj==='bed')html+=row(btn('use:'+a.x+':'+a.y+':rest','Lie down'));
     }
   } else if(tab===1){
-    const partners=state.order.filter(v=>v!==id).map(v=>[v,identity(state,state.people[v])]);
+    const partners=state.order.filter(v=>v!==id&&(!livePlay()||visibleToUser(state,state.people[v])||a.memory.some(e=>e.from===v)||a.relations[v])).map(v=>[v,identity(state,state.people[v])]);
     html=(activeDirector()?row(btn('life:'+id,'V2 · Personality, life & inventory','primary'))+
       row(btn('trait:'+id+':needs','Custom needs')+btn('trait:'+id+':dna','Custom DNA')):'')+
       row('<h3 class="grow">'+esc(a.mood)+'</h3>'+btn('edit:'+id+':mind',icon('Pencil',16)+' Edit'))+
@@ -1174,7 +1178,8 @@ function editPerson(id,section){
     row(field('Mind','mood',a.mood))+row(area('Goal','goal',a.goal,3))+row(area('Motivation','motivation',a.motivation,3));
   form(a.name,'Pencil',html,d=>{
     if(identity&&(!d.name.trim()||['age','height','weight'].some(k=>d[k]&&!(+d[k]>0&&+d[k]<1000))))throw Error('Check the name and numeric values.');
-    Object.assign(a,d);commit();profile(id,identity?0:1);
+    const prior=capture(state,[a]);
+    Object.assign(a,d);changes(state,prior);commit();profile(id,identity?0:1);
   });
 }
 async function autoFill(id,section){

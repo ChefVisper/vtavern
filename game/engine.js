@@ -239,9 +239,9 @@ function narratedPlan(s,text,target,infer){
 // Player input is applied immediately. An explicit End turn is the only
 // entry point for NPC turns, effect timers, the clock and AP replenishment.
 export function act(s,input,c){
-  const prior=c&&capture(s,[playerOf(s)]);
+  const prior=capture(s,local(s));
   const result=playerAction(s,input,c);
-  if(prior)changes(s,prior,input.text?.slice(0,150)||input.verb||input.action||'Player action');
+  changes(s,prior,input.text?.slice(0,150)||input.verb||input.action||'Player action');
   return result;
 }
 function playerAction(s,input,c){
@@ -386,8 +386,8 @@ export async function advance(s,input={},model,director,report){
   const prior=capture(s,[p,...cast]),causes=new Map();
   const t=++s.rounds[s.node],check=s.options.interval>0&&t%s.options.interval===0;
   progress(s);
-  const waiting=!p.acted&&!session(s,p);
-  if(waiting){
+  const waiting=!p.acted&&!partner(s,p);
+  if(waiting&&!session(s,p)){
     const you=mainId(s)===p.id;
     record(s,null,(you?'You':identity(s,p))+(range(p)?(you?' wait a moment.':' waits a moment.'):(you?' are asleep.':' is asleep.')));
   }
@@ -486,7 +486,7 @@ export async function advance(s,input={},model,director,report){
     if(!active&&!justEnded&&!completed&&!interrupt&&!requested&&line&&
       d.action==='wait'&&agrees){
       const definition=activityCue(line.actions||'',s)||activityCue(line.speech||'',s);
-      if(definition&&sees(s,a,speaker))d={...d,action:'interact',target:speaker.id,label:definition.name,definition};
+      if(definition&&!definition.self&&sees(s,a,speaker))d={...d,action:'interact',target:speaker.id,label:definition.name,definition};
     }
     // All narrative fragments happen at the current tile. Only the validated
     // intent below may change position, create an activity or touch an object.
@@ -504,7 +504,8 @@ export async function advance(s,input={},model,director,report){
     }
     if(s.options.allowControl&&d.playerResponse&&sees(s,a,p)&&range(p))
       writeScene(s,p.id,d.playerResponse,a.id,false);
-    if(heard&&listener&&listener!==a&&!listener.locked['bond:'+a.id]){
+    if(heard&&listener&&listener!==a&&!listener.locked['bond:'+a.id]&&(!c||c.on.relations&&c.flags.bonds)){
+      causes.set(listener.id,{...causes.get(listener.id),familiar:a.id,needs:'Conversation and elapsed time'});
       const r=relation(listener,a.id).slice();
       r[6]=Math.min(100,r[6]+1);listener.relations[a.id]=r;
     }
@@ -513,7 +514,7 @@ export async function advance(s,input={},model,director,report){
       if(heard&&listener){satisfy(a,c,'talk');satisfy(listener,c,'talk')}
     }
     if(d.remember)remember(a,d.remember,s.turn,{sources});
-    if(d.relationship&&shiftBond(s,a,d.relationship))causes.set(a.id,{target:d.relationship.target,
+    if(d.relationship&&shiftBond(s,a,d.relationship))causes.set(a.id,{...causes.get(a.id),target:d.relationship.target,
       reason:d.relationship.reason||line?.actions?.slice(0,160)||line?.speech?.slice(0,160)||parts[0]?.text.slice(0,160)||'Interaction'});
     const current=causes.get(a.id)||{};
     if(heard||d.needChanges||!['wait','cancel'].includes(d.action)){

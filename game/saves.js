@@ -100,6 +100,7 @@ export function upgrade(s){
   s.catalog.actions.brushTeeth??=initialActions().brushTeeth;
   const names=new Set(Object.values(s.catalog.clothes).map(o=>o.name.toLowerCase()));
   for(const [id,o] of Object.entries(extraClothes()))if(!names.has(o.name.toLowerCase()))s.catalog.clothes[id]??=o;
+  for(const pair of s.activities||[])pair.key??=crypto.randomUUID();
   s.tags??=[];s.pending??={};
   if(!s.people[s.controlled])s.controlled=s.people.p?'p':s.order[0];
   s.options.hearing??='classic';s.options.overlay??=false;

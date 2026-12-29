@@ -83,7 +83,11 @@ export function replaceMessage(s,group,text){
   const ids=new Set(group.map(e=>e.id));
   if(parsed.length>180)throw Error('Keep the message within 180 parts.');
   const fresh=parsed.map(part=>({...first,...part,id:++s.sequence,batch:first.batch??first.id}));
-  if(first.audience)for(const e of fresh)e.audience=[];
+  if(first.audience)for(const e of fresh){
+    // Keep historical readers even after the short NPC observation queue rolls over.
+    e.audience=[...new Set(group.filter(old=>audible(old.kind)===audible(e.kind)&&
+      (audible(e.kind)||!facial(e.text)||facial(old.text))).flatMap(old=>old.audience||[]))];
+  }
   const replace=(list,items)=>{
     const index=list.findIndex(e=>ids.has(e.id));
     if(index<0)return list;
@@ -113,7 +117,7 @@ export function replaceMessage(s,group,text){
       // through a wall must never grant a view through that wall.
       if(a.id!==first.from&&!evidence&&!queued&&!(quoted&&e.kind==='say'))continue;
       if(!channel&&evidence?.backView&&facial(e.text))continue;
-      if(e.audience)e.audience.push(a.id);
+      if(e.audience&&!e.audience.includes(a.id))e.audience.push(a.id);
       const {batch,audience,...memory}=e;
       if(evidence?.backView)memory.backView=true;
       delivered.push(memory);
