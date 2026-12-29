@@ -53,8 +53,8 @@
       <div id="log" role="log"></div>
       <form id="chat">
         <div class="target"><i data-icon="Users"></i><select id="target" aria-label="Address"></select><i data-icon="ChevronDown"></i><button id="mode" type="button" data-do="settings" title="AI settings"></button></div>
-        <div class="writer"><button type="button" data-do="changes">Changes</button></div>
-        <div class="compose"><input id="message" autocomplete="off" maxlength="1200" placeholder="Act or “speak”…" aria-label="Message"><button class="primary" title="Send"><i data-icon="SendHorizontal"></i></button></div>
+        <div class="writer"><select id="writer" aria-label="Write as" title="Play or write a scene as User"></select><button type="button" data-do="continueText" title="Complete this draft with AI">Continue</button><button type="button" data-do="changes">Changes</button></div>
+        <div class="compose"><input id="message" autocomplete="off" maxlength="4000" placeholder="Act or “speak”…" aria-label="Message"><button class="primary" title="Send"><i data-icon="SendHorizontal"></i></button></div>
       </form>
     </section>
   </main>

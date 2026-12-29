@@ -347,3 +347,38 @@ test('change panel only records applied deltas, explains them and hides NPC scor
   assert.equal(row.reason,'A flower');
   s.options.rp='live';assert.ok(visibleChanges(s).every(r=>r.id==='p'));
 });
+
+import {writeScene,continueText,writingContext} from '../game/writing.js';
+test('User can author an event as another actor without moving them or granting hidden evidence',()=>{
+  const {s,alice,p,katie}=setup();
+  s.options.rp='omniscient';s.options.vision='advanced';s.options.hearing='classic';
+  Object.assign(katie,{x:2,y:2});
+  assert.ok(writeScene(s,'alice','She nods. “Good morning.”'));
+  assert.equal(s.controlled,p.id);assert.equal(alice.x,24);
+  assert.equal(s.log.at(-1).author,true);assert.equal(s.log.at(-1).from,'alice');
+  assert.equal(p.memory.at(-1).text,'Good morning.');
+  assert.ok(!katie.memory.some(e=>e.text==='Good morning.'));
+  s.options.rp='live';assert.equal(writeScene(s,'katie','Invisible cue'),false);
+});
+test('Continue appends to the exact draft and grants no ongoing permission or hidden Live knowledge',async t=>{
+  const {s,alice,p}=setup();
+  s.options.rp='live';alice.life={thoughts:[{text:'do not disclose'}]};
+  const calls=mock(t,{suffix:'She suddenly... reaches for the key.'});
+  assert.equal(await continueText({provider:'openrouter',url:'https://example.invalid'},s,'alice','She suddenly...'),'She suddenly... reaches for the key.');
+  assert.doesNotMatch(JSON.stringify(calls),/do not disclose/);
+  assert.ok(!s.options.allowControl);
+  s.options.rp='god';assert.match(JSON.stringify(writingContext(s,p.id,'')),/do not disclose/);
+  s.options.rp='omniscient';assert.doesNotMatch(JSON.stringify(writingContext(s,p.id,'')),/do not disclose/);
+});
+test('NPC choices for player are filtered by default, optional responses use the player channel',async t=>{
+  const {s,alice}=setup(),c=options();s.options.rp='omniscient';
+  mock(t,{action:'wait',beat:'She holds out a cup. You decide to take it.',playerResponse:'You take the cup.'});
+  const reply=await model(c)(s,alice,true,true);
+  assert.equal(reply.act,'She holds out a cup.');assert.equal(reply.playerResponse,undefined);
+  s.options.allowControl=true;
+  const richer=await model(c)(s,alice,true,true);
+  assert.equal(richer.playerResponse,'You take the cup.');
+  act(s,{text:'"Hello"',target:'alice'},c);
+  await advance(s,{},()=>richer,c);
+  assert.ok(s.log.some(e=>e.from==='p'&&e.text==='You take the cup.'));
+});

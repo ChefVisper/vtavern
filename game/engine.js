@@ -1,3 +1,4 @@
+import {writeScene} from './writing.js';
 import {capture,changes} from './changes.js';
 import {schedule,batches,deliveredRequest} from './schedule.js';
 import {routine,spread,progressJob,learn,localAction,updateNeeds,satisfy,transfer,socialSnapshot} from './life.js';
@@ -501,6 +502,8 @@ export async function advance(s,input={},model,director,report){
         spread(s,a,audience,part.text);
       if(part.kind==='say'&&audience.has(d.target))heard=true;
     }
+    if(s.options.allowControl&&d.playerResponse&&sees(s,a,p)&&range(p))
+      writeScene(s,p.id,d.playerResponse,a.id,false);
     if(heard&&listener&&listener!==a&&!listener.locked['bond:'+a.id]){
       const r=relation(listener,a.id).slice();
       r[6]=Math.min(100,r[6]+1);listener.relations[a.id]=r;

@@ -141,6 +141,10 @@ export function prepare(c,system,data,roleplay=false){
   if(roleplay&&data?.self&&(!v2||v2.on.style))data={...data,replyStyle:replyStyles[opts.replyStyle||'detailed']};
   const compiled=v2&&compose(v2,data);
   if(compiled)system=compiled.system;
+  if(roleplay&&data.playerResponse){
+    system=system.replace('Never control another character.','').replace("Never supply the controlled character's choices, words, emotions or reaction.",'');
+    system+='\nOnly in optional playerResponse you may also write a short observable response for the controlled character, as a string of actions and quoted speech. Never put it in self fields. No private knowledge or movement commands.';
+  }else if(roleplay&&data.narration)system+='\nKeep the controlled character’s decisions, reactions, words and feelings entirely up to the player.';
   if(roleplay&&typeof data.self?.outfit==='string')system+='\nClothing lore overrides prose and old observations. Read each row outer to inner. In short rows only the first item and * items are visible. Full rows explicitly mark visibility. Never invent garments, show covered layers or infer clothing from voice.';
   if(roleplay&&data.narration)system+='\nUse action self with actionId for solo activities. Concurrent activities persist independently. To end one send action end with activityKey from activeActions.';
   if(roleplay&&data.narration)system+='\nFollow narration.subject in beat and after. Only the pinned main character is you, even if someone else is controlled. Keep private mental states in thought alone. Never describe unobservable motives in beat, say or after.';

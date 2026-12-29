@@ -1,5 +1,6 @@
+import {playerResponse} from './writing.js';
 import {traitRows,meaning} from './traits.js';
-import {narrator,fixNarration,godKnowledge} from './perspective.js';
+import {narrator,fixNarration,godKnowledge,restrictBeat} from './perspective.js';
 import {deliveredRequest} from './schedule.js';
 import {proposal,sceneV2} from './life.js';
 import {sees,seesFace,sightField,visionSettings} from './vision.js';
@@ -122,6 +123,7 @@ export function perception(s,a,asked,check,director){
     view.self.outfit=clothingLore(s,a,true);
     for(const b of view.nearby)b.clothing=clothingLore(s,s.people[b.id]);
   }
+  if(s.options.allowControl&&nearby.some(b=>b.id===s.controlled))view.playerResponse=s.controlled;
   if(s.options.rp)view.narration=narrator(s,a);
   if(s.options.rp==='god'&&s.controlled===a.id)view.godKnowledge=godKnowledge(s,a);
   if(continueScene){
@@ -169,7 +171,13 @@ export async function choose(config,s,a,asked,check,signal){
     if(['give','consume'].includes(action)&&(!plan.item||action==='give'&&!present(target)))
       return {...plan,action:'wait',rejection:'Missing item or recipient'};
   }
-  if(s.options.rp)for(const part of plan.parts)if(part.kind==='act')part.text=fixNarration(s,a,part.text);
+  if(s.options.rp){
+    for(const part of plan.parts)if(part.kind==='act')part.text=restrictBeat(s,a,fixNarration(s,a,part.text));
+    plan.parts=plan.parts.filter(p=>p.text);
+    plan.act=plan.parts.filter(p=>p.kind==='act').map(p=>p.text).join(' ');
+    const response=playerResponse(s,a,v,view);
+    if(response)plan.playerResponse=response;
+  }
   const other=resolve(v.relationship?.target);
   if((!c||c.on.relations&&c.flags.bonds)&&present(other)&&v.relationship?.delta){
     const delta=Object.fromEntries(Object.keys(view.nearby.find(b=>b.id===other).attitude).filter(k=>Number.isInteger(v.relationship.delta[k])).map(k=>[k,v.relationship.delta[k]]));

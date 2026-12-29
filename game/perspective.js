@@ -55,3 +55,13 @@ export function godKnowledge(s,a){
     knowledge:b.life?.memories?.filter(m=>m.enabled!==false).slice(-3).map(m=>m.text),pins:b.pins
   }));
 }
+
+// Guard common attempts to write the player's choices inside an NPC beat.
+// Speech is kept separate, so an NPC can still ask “Will you come with me?”
+export function restrictBeat(s,a,text){
+  const p=s.people[s.controlled];
+  if(p===a)return text;
+  const subject=p.id===mainId(s)?'you':escapeRe(identity(s,p));
+  const starts=new RegExp('^'+subject+'\\s+(?:decide|choose|agree|refuse|say|reply|walk|smile|nod|kiss|answer|reach|turn|take|give|grab|stand|sit|feel|think|want|accept|follow|leave|whisper|laugh|step|hug|open|close|look|move|begin|start|speak|ask|tell|run|pull|push|lean|shout|respond|return|shake|raise|promise|wave|hand)\\w*\\b','iu');
+  return text.split(/(?<=[.!?])\s+/u).filter(line=>!starts.test(line)).join(' ');
+}

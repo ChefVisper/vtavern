@@ -1,3 +1,4 @@
+import {writeScene,continueText} from './writing.js';
 import {capture,changes,visibleChanges} from './changes.js';
 import {traitEditor} from './director-ui.js';
 import {traitRows,meaning} from './traits.js';
@@ -37,6 +38,7 @@ let director=loadDirector(),studio;
 const traces=[];
 const activeDirector=()=>director.version===2?director:null;
 const $=sel=>document.querySelector(sel), panel=$('#panel'), message=$('#message'), target=$('#target');
+const writer=$('#writer');
 const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const lobby=$('#lobby'),archive=new Archive(localStorage);
 let selected=localStorage.getItem('vtavern:world')||'inn',editing=false,slot,scope='',placing=null;
@@ -61,11 +63,12 @@ function timeline(){
 let historyLog;
 function draft(value){
   try{
-    const k='vtavern:draft:'+scope+':'+state.controlled;
+    const k='vtavern:draft:'+scope+':'+state.controlled+(writer.value?':user:'+writer.value:'');
     if(value===undefined)message.value=sessionStorage.getItem(k)||'';
     else sessionStorage.setItem(k,value);
   }catch{if(value===undefined)message.value=''}
 }
+writer.onchange=()=>{draft();message.placeholder=writer.value?'Write a scene as User…':'Act or “speak”…'};
 message.oninput=()=>draft(message.value);
 const face=a=>'<img data-id="'+a.id+'" class="avatar" style="--tone:'+colors[a.look]+'" src="'+portrait(a.look)+'" alt="'+esc(a.name)+'">';
 const btn=(doit,html,cls='',title='')=>'<button type="button" data-do="'+doit+'" class="'+cls+'" title="'+esc(title)+'">'+html+'</button>';
@@ -144,7 +147,7 @@ function logRows(entries,editable=false){
       const style=t.kind==='say'?'spoken':t.kind==='act'?'narration':'cue';
       return '<span class="'+style+'">'+esc(formatPart(t))+'</span>';
     }).join(' ');
-    return divider+'<div class="line" style="--tone:'+colors[a.look]+'">'+face(a)+'<div><b>'+esc(identity(state,a))+'</b>'+prose+'</div>'+edit+'</div>';
+    return divider+'<div class="line" style="--tone:'+colors[a.look]+'">'+face(a)+'<div><b>'+(e.parts[0].author?'User · ':'')+esc(identity(state,a))+'</b>'+prose+'</div>'+edit+'</div>';
   }).join('');
 }
 let focusedActivity='';
@@ -173,6 +176,9 @@ function render(){
   $('#strip').innerHTML=cycle.map(a=>btn('person:'+a.id,face(a),'',identity(state,a))).join(icon('ChevronRight',13));
   $('#end').innerHTML=busy?icon('Square',15)+' Stop':'End turn'+icon('SkipForward',17);
   $('#end').setAttribute('aria-label',$('#end').textContent);
+  const writing=writer.value;
+  writer.innerHTML=options([['','Play · '+identity(state,p)],...cast.map(a=>[a.id,'User · '+identity(state,a)])],writing);
+  if(writing!==writer.value)writer.onchange();
   const old=target.value;
   target.innerHTML=options([['','Everyone'],...cast.filter(a=>a!==p).map(a=>[a.id,identity(state,a)])],old);
   const status=activeDirector()?'V2 · '+director.mode+(director.on.weather?' · '+weather(state,director):''):'AI ready';
@@ -203,7 +209,7 @@ function restore(i){
   const old=state;
   traces.length=0;
   cancelPlacement();state=historyLog.jump(state,i);
-  if(state.controlled!==old.controlled){draft();target.value='';view.center()}
+  if(state.controlled!==old.controlled){writer.value='';draft();target.value='';view.center()}
   if(state.node!==old.node)view.reset();
   save();render();view.follow();
 }
@@ -341,13 +347,14 @@ function showMenu(id=selected){
 function enter(data,design=false,hideMenu=true){
   traces.length=0;
   state=data.state;slot=data.slot;
+  state.options.allowControl=localStorage.getItem('vtavern:allowControl')==='1';
   state.options.clothing=localStorage.getItem('vtavern:clothing')||'light';
   state.options.rp=design?'omniscient':localStorage.getItem('vtavern:rp')||state.options.rp||'omniscient';
   for(const e of state.log)if(e.from&&!e.audience)e.audience=state.order.filter(id=>id===state.controlled||state.people[id].memory.some(m=>m.id===e.id));
   $('#toast').hidden=true;
   editing=design;scope=design?'design-'+selected:slot.id;
   historyLog=timeline();
-  target.value='';draft();panel.close();
+  target.value='';writer.value='';draft();panel.close();
   $('main').className='';building=false;tagging=false;cancelPlacement();$('#buildbar').hidden=true;
   if(hideMenu){
     document.body.className=editing?'design':'';
@@ -432,7 +439,7 @@ function logEditor(ids){
   form('Edit message','Pencil',row('<strong>'+esc(first.name||'Scene')+'</strong><small>Turn '+first.turn+(first.time?' · '+first.time:'')+'</small>')+
     row(area('Message','messageText',group.map(formatPart).join(' '),7))+
     sub('Write movement in plain text, speech in “quotes” and special details or sounds in *asterisks*. Editing keeps past moves in place.')+
-    row(btn('deleteLog:'+ids,icon('Trash2',16)+' Delete message','danger')),d=>{
+    row((first.from?btn('extendLog:'+first.id,'Continue','primary'):'')+btn('deleteLog:'+ids,icon('Trash2',16)+' Delete message','danger')),d=>{
       replaceMessage(state,group,d.messageText);
       panel.close();commit('dialogue');
     });
@@ -677,6 +684,8 @@ function settingsDialog(){
   const o=state.options;
   form('Settings','Settings','<div id="general">'+
     row(select('AI system','engineVersion',[[1,'V1 · Classic'],[2,'V2 · Director']],director.version))+
+    row(check('Let NPC replies also write my character’s response','allowControl',o.allowControl))+
+    sub('Off by default. Continue can decide for your character for one editable draft without changing this switch. Use User in chat to write another person’s visible actions and dialogue without switching control.')+
     row(select('Clothing lore','clothingLore',[['light','Light · outer to inner'],['full','Full · slots and descriptions']],o.clothing))+
     sub('Light uses * for a visible inner layer. Mark it in Outfit when equipping. Hidden layers are private.')+
     row(select('RP mode','rp',[['omniscient','Omniscient'],['live','Live'],['god','God']],editing?localStorage.getItem('vtavern:rp')||'omniscient':o.rp))+
@@ -710,6 +719,8 @@ function settingsDialog(){
       if(generation.maxTokens&&Math.min(generation.maxTokens,limits.outputCap)>=Math.min(generation.context??limits.values.context,limits.contextCap))throw Error('Max output must be smaller than Max context.');
       localStorage.setItem('vtavern:rp',d.rp);
       localStorage.setItem('vtavern:clothing',d.clothingLore);
+      o.allowControl=!!d.allowControl;
+      localStorage.setItem('vtavern:allowControl',o.allowControl?'1':'0');
       o.clothing=d.clothingLore;
       if(!editing)o.rp=d.rp;
       if(d.rp==='live'){traces.length=0;lastRequests.clear()}
@@ -815,6 +826,12 @@ function handle(action){
       const t=$('#panel [name=time]');t.value=id+':00';return t.oninput();
     }
     case 'retryFailed':panel.close();return turn({},id==='retry');
+    case 'continueText':return extend(message,writer.value||state.controlled);
+    case 'extendLog':{
+      const first=visibleLog(state).find(e=>e.id===+id);
+      if(first)return extend($('[name=messageText]'),first.from,first);
+      return;
+    }
     case 'editLog':return logEditor(id);
     case 'deleteLog':return dialog('Delete message?','Trash2',sub('Remove this message from the log and the memories of its witnesses?')+
       row(btn('editLog:'+id,'Cancel')+btn('confirmLog:'+id,'Delete','danger')));
@@ -853,7 +870,7 @@ function handle(action){
     }
     case 'control':
       if(control(state,id)){
-        target.value='';draft();panel.close();view.center();commit();
+        target.value='';writer.value='';draft();panel.close();view.center();commit();
         toast((editing?'New games start as ':'Playing as ')+player().name+'.');
       }
       return;
@@ -945,7 +962,35 @@ document.addEventListener('click',e=>{
   }
   else if(e.target.matches('#log img[data-id]'))handle('person:'+e.target.dataset.id);
 });
-$('#chat').onsubmit=e=>{e.preventDefault();if(message.value.trim())turn({text:message.value,target:target.value})};
+async function extend(field,id,first){
+  const button=$(first?'[data-do^="extendLog"]':'[data-do="continueText"]');
+  const status=text=>first?$('.error').textContent=text:toast(text);
+  if(!configured(config))return status('Choose a model in Settings first.');
+  const prefix=field.value,current=state,actor=writer.value,turn=state.turn,seq=state.sequence;
+  if(prefix.length>=field.maxLength)return status('Message full.');
+  const abort=new AbortController(),stop=()=>abort.abort();
+  if(first)panel.addEventListener('close',stop,{once:true});
+  button.disabled=true;button.textContent='Writing…';
+  try{
+    const result=await continueText(config,current,id,prefix,first,abort.signal);
+    if(abort.signal.aborted||!field.isConnected||current!==state||field.value!==prefix||actor!==writer.value||
+       state.turn!==turn||state.sequence!==seq||!first&&(!lobby.hidden||busy))return;
+    field.value=result.slice(0,field.maxLength);
+    if(!first)draft(field.value);
+    field.focus();field.setSelectionRange(field.value.length,field.value.length);
+    field.scrollTop=field.scrollHeight;field.scrollLeft=field.scrollWidth;
+  }catch(e){if(!abort.signal.aborted&&field.isConnected)status(errorMessage(e))}
+  finally{panel.removeEventListener('close',stop);button.textContent='Continue';button.disabled=busy}
+}
+$('#chat').onsubmit=e=>{
+  e.preventDefault();
+  if(!message.value.trim()||busy||building)return;
+  const input={text:message.value,target:target.value};
+  if(!writer.value)return turn(input);
+  input.author=writer.value;
+  if(!writeScene(state,input.author,input.text,input.target))return toast('Choose a visible actor.');
+  message.value='';draft('');commit('message',input);
+};
 function revise(confirmed=false){
   const frames=historyLog.frames;
   let i=historyLog.at;
@@ -956,6 +1001,7 @@ function revise(confirmed=false){
       sub(esc(frames[i].input.text))+row(btn('close','Cancel')+btn('confirmRevise','Rewind and edit','primary')));
   }
   panel.close();restore(i-1);
+  writer.value=frames[i].input.author||'';
   message.value=frames[i].input.text;target.value=frames[i].input.target||'';
   draft(message.value);message.focus();
 }
