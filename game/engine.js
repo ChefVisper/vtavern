@@ -1,3 +1,5 @@
+import {schedule,batches,deliveredRequest} from './schedule.js';
+import {routine,spread,progressJob,learn,localAction,updateNeeds,satisfy,transfer,socialSnapshot} from './life.js';
 import {sees} from './vision.js';
 import {queuePart} from './journal.js';
 import {identity,mainId,tick,turnTo} from './scene.js';
@@ -10,7 +12,7 @@ import {interact} from './objects.js';
 export {walkable,pathTo,route} from './navigation.js';
 import {seats} from './house.js';
 import {parseLine,remember,shiftBond,modelReply,hasNarration,physicalBeat} from './roleplay.js';
-import {SIZE,nodes,objects,playerOf,local,tile,paint,inBounds,dirs,distance,occupant,record,relation} from './world.js';
+import {locationName,SIZE,nodes,objects,playerOf,local,tile,paint,inBounds,dirs,distance,occupant,record,relation} from './world.js';
 
 export function range(a){
   const has=id=>a.effects.some(e=>e.id===id);
@@ -35,7 +37,12 @@ function toggleDoor(s,q){
   if(!t||!['door','open'].includes(t.obj)||occupant(s,q.x,q.y))return false;
   return paint(s,q.x,q.y,t.obj==='door'?'open':'door');
 }
-export function perform(s,a,plan,budget=range(a)){
+export function perform(s,a,plan,budget=range(a),c){
+  const ok=executePlan(s,a,plan,budget,c);
+  if(c&&ok&&!a.plan)satisfy(a,c,plan.verb||plan.action);
+  return ok;
+}
+function executePlan(s,a,plan,budget,c){
   if(!plan||!range(a))return false;
   if(plan.action==='end')return endActivity(s,a);
   const resuming=plan===a.plan;
@@ -44,6 +51,7 @@ export function perform(s,a,plan,budget=range(a)){
   const action=plan.action;
   const act=t=>record(s,a,t,'act',b?.id);
   if(action==='wait')return true;
+  if(action==='give'||action==='consume')return transfer(s,a,plan,c);
   if(action==='cancel'){cancelRoute(s,a);return true}
   if(action==='interact'){
     if(!b||!plan.label)return false;
@@ -129,6 +137,14 @@ export function perform(s,a,plan,budget=range(a)){
     act('moves closer to the destination.');return true;
   }
   if(action==='interact')return startActivity(s,a,b,plan.label,plan.definition);
+  if(action==='use'&&c?.flags.staged&&plan.verb==='cook'&&plan.object==='oven'){
+    if(distance(a,plan)!==1||tile(s,plan.x,plan.y)?.obj!=='oven')return false;
+    (a.life??={}).job={x:plan.x,y:plan.y,node:a.node,left:2};
+    act('starts preparing a meal at the stove.');return true;
+  }
+  if(action==='use'&&c&&plan.verb==='toilet'&&distance(a,plan)===1&&tile(s,plan.x,plan.y)?.obj==='toilet'){
+    act('uses the toilet.');return true;
+  }
   if(action==='use')return interact(s,a,plan);
   if(action==='visit'&&plan.room)act('arrives in '+plan.room+'.');
   if(action==='hug'&&b&&distance(a,b)===1){
@@ -212,7 +228,7 @@ function narratedPlan(s,text,target,infer){
 }
 // Player input is applied immediately. An explicit End turn is the only
 // entry point for NPC turns, effect timers, the clock and AP replenishment.
-export function act(s,input){
+export function act(s,input,c){
   const p=playerOf(s);
   if(!range(p))return false;
   const batch=s.sequence+1;
@@ -228,7 +244,7 @@ export function act(s,input){
   function execute(move){
     if(!move?.action)return false;
     const previous=p.plan;
-    const ok=perform(s,p,move,remaining(p));
+    const ok=perform(s,p,move,remaining(p),c);
     if(!ok&&!p.plan&&move.action!=='interact')p.plan=previous;
     if(ok&&input.action!=='continue')p.task=null;
     if(ok)done=true;
@@ -313,8 +329,8 @@ function finishTask(s,a,t){
   if(task.result)a.stage=(a.stage||0)+1;
   a.task=null;
 }
-function pursue(s,a,t){
-  const ok=perform(s,a,a.plan,remaining(a));
+function pursue(s,a,t,c){
+  const ok=perform(s,a,a.plan,remaining(a),c);
   if(!ok&&a.task){
     a.task.blocked=(a.task.blocked||0)+1;
     if(a.task.blocked>=3||!a.plan){
@@ -322,6 +338,7 @@ function pursue(s,a,t){
       a.task=null;a.plan=null;a.nextTask=t+2;
     }
   }else if(ok&&!a.plan)finishTask(s,a,t);
+  return ok;
 }
 // Inspect the delivered fragments after visibility, hearing and real world
 // actions have resolved. Never re-roll hearing or replay a model command.
@@ -344,9 +361,10 @@ function finishReply(s,a,batch,action){
   s.log.push(entry);
   if(s.log.length>180)s.log.shift();
 }
-export async function advance(s,input={},model){
+export async function advance(s,input={},model,director,report){
+  const c=director?.version===2?director:null;
   if(typeof model!=='function')throw Error('AI connection required. Open Settings.');
-  if(input.action||input.text||input.say)act(s,input);
+  if(input.action||input.text||input.say)act(s,input,c);
   const p=playerOf(s),cast=cycle(s);
   const t=++s.rounds[s.node],check=s.options.interval>0&&t%s.options.interval===0;
   progress(s);
@@ -361,14 +379,22 @@ export async function advance(s,input={},model){
     }
   }
   const eligible=cast.filter(a=>range(a)&&!a.acted);
-  const priority=eligible.filter(a=>s.pending[a.id]||partner(s,a)===p||a.lastActivity?.turn===s.turn);
-  priority.sort((a,b)=>Number(!!s.pending[b.id])-Number(!!s.pending[a.id]));
-  const scheduled=new Set(priority.slice(0,s.options.budget));
-  for(let i=0;scheduled.size<s.options.budget&&i<eligible.length;i++)scheduled.add(eligible[(t-1+i)%eligible.length]);
-  const fresh=new Set();
-  for(const a of cast){
+  let scheduled;
+  if(c)scheduled=schedule(s,eligible,p,t,c);
+  else{
+    const priority=eligible.filter(a=>s.pending[a.id]||partner(s,a)===p||a.lastActivity?.turn===s.turn);
+    priority.sort((a,b)=>Number(!!s.pending[b.id])-Number(!!s.pending[a.id]));
+    scheduled=new Set(priority.slice(0,s.options.budget));
+    for(let i=0;scheduled.size<s.options.budget&&i<eligible.length;i++)scheduled.add(eligible[(t-1+i)%eligible.length]);
+  }
+  const generate=c?batches(s,scheduled,check,model,c):null;
+  const fresh=new Set(),answered=new Set();
+  const order=c?[...scheduled,...cast.filter(a=>!scheduled.has(a))]:cast;
+  for(const a of order){
     if(!range(a)||a.acted)continue;
-    const line=s.pending[a.id],speaker=s.people[line?.from]||p;
+    const line=deliveredRequest(s,a,c);
+    if(!line&&c&&s.pending[a.id])delete s.pending[a.id];
+    const speaker=s.people[line?.from]||p;
     const message=line?.speech||line?.actions||'';
     const interrupt=line?.directive==='visit'?null:line?.directive||interruption(message);
     const requested=interrupt?null:line?.room?zones(s).find(z=>z.name===line.room):invitation(s,message);
@@ -376,11 +402,51 @@ export async function advance(s,input={},model){
     const justEnded=a.lastActivity?.status==='ended'&&a.lastActivity.turn===s.turn;
     // Outside the request budget, continue accepted paths only. A pending
     // instruction waits for its recipient's model call before any more walking.
-    if(!scheduled.has(a)){
-      if(a.plan&&!line)pursue(s,a,t);
+    const before=report&&socialSnapshot(a);
+    let d=scheduled.has(a)?(c?await generate(a):await model(s,a,!!line,check)):null;
+    if(!scheduled.has(a)||d?.deferred){
+      let reason=d?.deferred?'Turn token limit':line?'Pending request':'Idle';
+      if(!line){
+        if(a.plan){pursue(s,a,t,c);reason='Continue route'}
+        else if(c&&!active){
+          if(progressJob(s,a,c))reason='Continue cooking';
+          else{
+            const step=localAction(s,a,c);
+            if(step){
+              const ok=perform(s,a,step,remaining(a),c);
+              if(!ok){a.plan=null;a.life??={};a.life.retry=s.turn+3}
+              reason=(ok?'Routine: ':'Blocked: ')+(step.verb||step.action);
+            }
+          }
+        }
+      }
+      report?.(a,{local:reason,before,after:socialSnapshot(a)});
       continue;
     }
-    let d=await model(s,a,!!line,check);
+    answered.add(a);
+    const requestedAction=d?.action,denied=d?.rejection;
+    let applied=true;
+    if(c){
+      const life=a.life??={};
+      life.noticed=s.sequence;life.decided=s.turn;life.lastRoutine=routine(s,a,c)?.task;
+      if(['approach','away','hug','interact','give'].includes(d?.action)&&!sees(s,a,s.people[d.target])&&
+          !(d.action==='approach'&&interrupt==='recall'&&speaker.id===d.target)){
+        d={...d,action:'wait',rejection:'Target moved out of sight'};
+      }
+      if(d?.intention?.decision==='pause'){
+        if(a.plan)life.paused={plan:a.plan,task:a.task};
+        a.plan=a.task=null;
+      }else if(d?.intention?.decision==='resume'&&life.paused&&!a.plan){
+        Object.assign(a,life.paused);delete life.paused;
+      }else if(['change','abandon'].includes(d?.intention?.decision)){
+        delete life.paused;cancelRoute(s,a);
+      }
+      if(d?.action==='cancel'||d?.intention?.decision==='abandon'){
+        delete life.paused;
+        if(c.flags.staged)delete life.job;
+      }
+      if(d?.intention?.goal&&!d.goal)d.goal=d.intention.goal;
+    }
     if(!d?.action)d={...d,action:'wait'};
     if(d.facing)turnTo(a,d.facing);
     if(d.action==='face')d={...d,action:'wait'};
@@ -413,34 +479,43 @@ export async function advance(s,input={},model){
     for(const part of parts){
       const audience=record(s,a,part.text,part.kind,d.target);
       sources.push(s.sequence);
+      if(c?.on.memory&&c.on.hearing&&c.flags.gossip&&c.flags.journal&&c.flags.rumor&&d.shareRumor&&part.kind==='say')
+        spread(s,a,audience,part.text);
       if(part.kind==='say'&&audience.has(d.target))heard=true;
     }
     if(heard&&listener&&listener!==a&&!listener.locked['bond:'+a.id]){
       const r=relation(listener,a.id).slice();
       r[6]=Math.min(100,r[6]+1);listener.relations[a.id]=r;
     }
+    if(c){
+      learn(s,a,c,d,sources,locationName(s,a));
+      if(heard&&listener){satisfy(a,c,'talk');satisfy(listener,c,'talk')}
+    }
     if(d.remember)remember(a,d.remember,s.turn,{sources});
     if(d.relationship)shiftBond(s,a,d.relationship);
     if(d.mood)a.mood=d.mood;
-    if(d.goal&&d.action==='wait'&&!a.task)a.goal=d.goal;
+    if(d.goal&&d.action==='wait'&&!a.task&&d.intention?.decision!=='pause')a.goal=d.goal;
     if(check&&!a.locked.effects&&d.effect&&!a.effects.some(e=>e.id===d.effect)){
       addEffect(s,a,d.effect);fresh.add(a.id+'|'+d.effect);
     }
+    if(c&&d.action==='wait'&&d.intention?.decision!=='pause'&&!active&&!line)progressJob(s,a,c);
     const room=d.action==='visit'&&d.room?d.room:requested&&agrees?requested.name:null;
     if(room){
       beginTask(s,a,{room,requestedBy:line?.from,goal:d.goal||'Go to '+room,nextGoal:d.nextGoal});
-      pursue(s,a,t);
+      applied=pursue(s,a,t,c);
     }else if(d.action==='visit'&&d.object){
       beginTask(s,a,{object:d.object,x:d.x,y:d.y,goal:d.goal||'Go to the '+objects[d.object].toLowerCase(),nextGoal:d.nextGoal});
-      pursue(s,a,t);
+      applied=pursue(s,a,t,c);
     }else if(d.action==='wait'){
-      if(a.plan)pursue(s,a,t);
+      if(a.plan)applied=pursue(s,a,t,c);
     }else{
       if(a.task)cancelRoute(s,a);
       if(d.goal)a.goal=d.goal;
-      perform(s,a,d,remaining(a));
+      applied=perform(s,a,d,remaining(a),c);
     }
     finishReply(s,a,batch,d.action);
+    report?.(a,{requestedAction,resolved:d.action,validation:d.rejection||denied||(applied?'Accepted':'Blocked by game rules'),
+      before,after:socialSnapshot(a),delivered:s.log.filter(e=>e.id>=batch&&e.from===a.id).map(e=>e.text)});
     for(let i=s.log.length-1;i>=0&&s.log[i].id>=batch;i--)s.log[i].batch=batch;
   }
   for(const a of [p,...cast]){
@@ -448,7 +523,11 @@ export async function advance(s,input={},model){
     if(check&&!a.locked.effects&&a.plan&&!a.effects.some(e=>e.id==='tired'))addEffect(s,a,'tired');
   }
   reconcile(s);
+  for(const a of answered)delete s.pending[a.id];
+  if(c){
+    if(!p.acted&&!session(s,p)&&range(p))progressJob(s,p,c);
+    updateNeeds(s,[p,...cast],c);
+  }
   for(const a of Object.values(s.people)){delete a.spent;delete a.acted}
-  for(const a of scheduled)delete s.pending[a.id];
   tick(s);s.turn++;delete s.retry;
 }

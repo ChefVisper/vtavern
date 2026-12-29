@@ -1,0 +1,35 @@
+#director,#life{--accent:#91e2bd;--edge:#394b47;display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+.vHero{border-radius:13px;background:linear-gradient(110deg,#203e35,#243030);padding:16px;border:1px solid #416b59}
+.vHero strong{font:700 21px Lora,serif;color:var(--accent)}
+.vHero p:last-child{margin-bottom:0}
+.vFold{background:#24262b;border:1px solid var(--line);border-radius:12px;min-width:0}
+.vFold[open]{border-color:var(--edge)}
+.vFold summary{padding:13px;cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:6px}
+.vFold summary::after{content:'+';color:var(--accent);font-size:18px;line-height:1}
+.vFold[open]>summary::after{content:'−'}
+.vFold[open]>summary{color:var(--accent)}
+.vFold>div,.vProfiles,.vSlot,.vEdit{display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+.vFold>div{padding:0 12px 13px}
+.vFold .vFold{font-size:13px;background:#1e2125}
+.vLine,.vRate{display:flex;align-items:center;gap:5px;min-width:0}
+.vProfiles .vLine{align-items:flex-end}
+.vProfiles button{min-height:40px}
+.vGrid{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.vGrid label{justify-content:space-between;font-size:13px}
+.vGrid .check{justify-content:start}
+.vFold input[type=checkbox]{accent-color:var(--accent);flex-shrink:0}
+.vRate label:last-child{flex:0 0 84px;font-size:12px}
+.vBlock,.vSlot{padding:6px 0;border-bottom:1px solid var(--line)}
+.vBlock button{padding:2px;min-width:32px}
+.vBlock:has(input:not(:checked)[type=checkbox]) .check{color:#999}
+.vEdit{margin:8px 0}
+.vAxis{display:block;text-transform:capitalize;color:var(--ink)}
+.vAxis output{float:right;color:var(--accent)}
+.vAxis small{text-transform:none}
+.vAxis input[type=range]{accent-color:var(--accent);padding:0;min-height:30px}
+#vTrace pre{font:12px/1.55 monospace;white-space:pre-wrap;max-height:45vh;overflow:auto;margin:0}
+#vTrace details{margin-top:6px}
+#panel:has(#director:not([hidden])) form>div.row:last-child{position:sticky;bottom:-13px;background:var(--panel);padding:8px 0}
+#panel .tabs [data-do="settingsTab:director"]{color:#91e2bd}
+#panel #director label,#panel #life label{min-width:0}
+@media(max-width:420px){.vFold>div{padding-inline:9px}.vLine{gap:3px}.vBlock button{min-width:30px}.vGrid{gap:9px}.vBlock .check{font-size:13px}}

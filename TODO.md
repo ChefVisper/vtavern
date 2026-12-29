@@ -1,6 +1,15 @@
 # vTavern geliştirme listesi
 
-İşaretli maddeler v0.8.1 koduna eklendi. Diğer sürümler önerilen geliştirme sırasını gösterir. Her maddede önce oyuncunun karşılaşacağı davranış, ardından uygulama yöntemi yer alır. Sürüm numaraları planlama amaçlıdır.
+## v0.9.0 · V1 Classic ve V2 Director
+
+- [x] General → AI system ile eski kayıtları ve özel V1 promptunu koruyarak sürüm değiştir. V1 varsayılan olarak kalır.
+- [x] V2 içinde 18 hazır bloğu ayrı ayrı aç, kapat, düzenle ve sırala. Özel blok ve değişken ekle. Beş başlangıç profilini özelleştir ve kopyalarını sakla.
+- [x] AI Inspector ile karakterin algısını, gönderilen isteği, sahne yanıtını, komut sonucunu ve değişiklikleri incele.
+- [x] Full AI, Hybrid ve Economy için yanıt, arka plan, eş zamanlı istek, hafıza, geçmiş ve token bütçelerini ayarla.
+- [x] Mind → V2 içinde sekiz kişilik eksenini, on ihtiyacı, niyetleri, saatlik programı, eşyaları ve yedi anı türünü düzenle. Özel düşünceleri incele.
+- [x] Duyanlarla sınırlı söylenti aktarımı, yemek hazırlama aşamaları, eşya verme ve tüketme, otomatik oda rotaları ve hava durumunu kullan.
+
+Aşağıdaki sürümler geliştirme hedefleridir. Bazı özelliklerin ilk sürümleri V2 içinde kullanılabilir. İşaretsiz maddeler, o özelliğin kapsamını genişletmek için kalan işleri de içerir.
 
 ## v0.8.1 · Model uyumluluğu ve görüş
 
@@ -18,25 +27,12 @@
 - [x] **Harita katmanı.** Tek gözlemci veya yerel NPC grubu seçilir. Yeşil yakın alanı, mavi görüş alanının geri kalanını, lacivert görünmeyen kareleri belirtir. Hesaplanan alanlar konum, yön, engel ve ayarlar değişene kadar tekrar kullanılır.
 - [x] **Görüş dışında oyun devam eder.** Ses, hareket ve yüz ifadesi ayrı değerlendirilir. Geçersiz hedef veya eksik komut beklemeye dönüşür. Geçerli anlatım korunur ve daha önce kabul edilen rota sürebilir. Gerçek API hataları görünür kalır.
 
-## v0.9.0 · Prompt düzenleyici ve yanıt inceleme
-
-### Modüller ve yazı tarzı
-
-- [ ] **Prompt blokları.** Temel kurallar, karakter, anlatım, diyalog, aksiyon, konum, hafıza, ilişkiler, dünya, çıktı ve özel talimatlar ayrı düzenlenebilsin. Blokları kimlik, sıra ve etkinlik alanlarıyla kaydet. Zorunlu çıktı biçimini derleme sonunda bir kez ekle.
-- [ ] **Stil ayarları.** Yanıt uzunluğu, hareket ve konuşma oranı, inisiyatif, gerçekçilik ve betimleme yoğunluğu seçilebilsin. Seçimleri kısa yazım yönergelerine çevir. Sessiz bir turda sırf oranı tutturmak için replik üretme.
-- [ ] **Hazır profiller.** Kısa, roman tarzı ve simülasyon ağırlıklı profiller arasında geçiş yapılsın. Kullanıcının kopyalarını sürümlü JSON olarak sakla. Eski özel promptları düzenlenebilir bir bloğa taşı.
-
-### Tur inceleyicisi
-
-- [ ] **Neden bunu yaptı?** Bir karakterin turu açıldığında gördüğü kişiler, duyduğu sözler, seçilen komut, rota ve uygulanmayan hareketin nedeni görünsün. Motorun kararlarını olay kimliğiyle eşleştir.
-- [ ] **İstekten sohbete.** Gönderilen prompt, modelin sahne yanıtı ve ekrana ulaşan metin yan yana incelenebilsin. Gizlenen hareketi, bağlamdan çıkarılan veriyi, gecikmeyi ve varsa gerçek token kullanımını göster. Anahtarları ve modelin özel akıl yürütmesini kaydetme.
-
 ## v0.10.0 · Kişilik ve inisiyatif
 
 ### Karakter davranışı
 
 - [ ] **Kişilik eksenleri.** Dışadönüklük, özgüven, empati, dürtüsellik, dürüstlük, merak, sabır ve konuşkanlık düzenlenebilsin. Karttaki temel değerleri perk, duygu ve geçici etkilerle birleştir. Yalnızca anlamlı eğilimleri sahneye aktar.
-- [ ] **İç monolog.** İsteğe bağlı kısa bir kurmaca düşünce karakterin özel günlüğünde görünsün. Bunu ayrı bir anlatım alanı olarak üret. Duyma ve ortak hafıza akışına sokma.
+- [x] **İç monolog.** İsteğe bağlı kısa bir kurmaca düşünce karakterin özel günlüğünde görünsün. Bunu ayrı bir anlatım alanı olarak üret. Duyma ve ortak hafıza akışına sokma.
 - [ ] **İnisiyatif.** Katie bir konu açabilir, Alice oyuna katılabilir veya ikisi de kendi işini sürdürebilir. İlgi, yakınlık, son konuşma ve meşguliyete göre adayları sırala. Herkesin aynı anda oyuncuya dönmesini önle.
 
 ### Hedefler
@@ -141,5 +137,5 @@
 ### AI bütçesi
 
 - [ ] **Karaktere özel modeller.** Karakter kartında isteğe bağlı bir model profili seçilebilsin. Seçilmezse ortak bağlantıyı kullan. Anahtarları yalnızca cihazdaki bağlantı kaydında tut.
-- [ ] **Tur başına token sınırı.** İstek adediyle birlikte giriş ve çıkış bütçesi de belirlenebilsin. Önce doğrudan hitap edilen karakteri ve devam eden etkileşimleri sırala. Bütçe bitince bekleyen konuşmaları sakla, kabul edilmiş rutinleri yerel olarak sürdür.
+- [x] **Tur başına token sınırı.** İstek adediyle birlikte giriş ve çıkış bütçesi de belirlenebilsin. Önce doğrudan hitap edilen karakteri ve devam eden etkileşimleri sırala. Bütçe bitince bekleyen konuşmaları sakla, kabul edilmiş rutinleri yerel olarak sürdür.
 - [ ] **Yayın kontrolü.** Eski kayıt, farklı sağlayıcılar, görüş ve duyma katmanları, hareket, eşya sahipliği ve dalları birlikte kapsayan senaryolar hazırla. Gerçek API kullanımını ayrıca seçilebilir tut.

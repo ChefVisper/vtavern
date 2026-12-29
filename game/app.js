@@ -1,3 +1,6 @@
+import {directorEditor,characterEditor,loadDirector} from './director-ui.js';
+import {weather} from './life.js';
+import {allocation} from './schedule.js';
 import {bearings,clock,setTime,turnTo,identity,mainId} from './scene.js';
 import {changeLine,replaceMessage} from './journal.js';
 import {formatPart} from './roleplay.js';
@@ -25,6 +28,9 @@ import {icon} from './icons.js';
 import {texture,colors,portrait} from './art.js';
 import {defaults,choose,fill,endpoint,perception} from './ai.js';
 
+let director=loadDirector(),studio;
+const traces=[];
+const activeDirector=()=>director.version===2?director:null;
 const $=sel=>document.querySelector(sel), panel=$('#panel'), message=$('#message'), target=$('#target');
 const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const lobby=$('#lobby'),archive=new Archive(localStorage);
@@ -161,7 +167,8 @@ function render(){
   $('#end').setAttribute('aria-label',$('#end').textContent);
   const old=target.value;
   target.innerHTML=options([['','Everyone'],...cast.filter(a=>a!==p).map(a=>[a.id,identity(state,a)])],old);
-  $('#mode').textContent=configured(config)?'AI ready':'Set up AI';
+  const status=activeDirector()?'V2 · '+director.mode+(director.on.weather?' · '+weather(state,director):''):'AI ready';
+  $('#mode').textContent=configured(config)?status:'Set up AI';
   const log=$('#log'),logKey=JSON.stringify([state.log,state.order.map(id=>identity(state,state.people[id]))]);
   if(logKey!==render.lastLog){
     render.lastLog=logKey;log.innerHTML=logRows(state.log,true);log.scrollTop=log.scrollHeight;
@@ -186,6 +193,7 @@ function commit(kind,input){save(kind,input);render()}
 function restore(i){
   if(busy||!historyLog.frames[i])return;
   const old=state;
+  traces.length=0;
   cancelPlacement();state=historyLog.jump(state,i);
   if(state.controlled!==old.controlled){draft();target.value='';view.center()}
   if(state.node!==old.node)view.reset();
@@ -199,7 +207,7 @@ async function turn(input={},retry=false){
     if(input.text)input.infer=true;
     const p=player(),x=p.x;
     if(!range(p))return toast('End your turn until awake.');
-    if(!act(state,input)){
+    if(!act(state,input,activeDirector())){
       commit('action');return toast('No usable route or interaction here.');
     }
     if(x!==p.x&&(p.x===0&&travel(state,state.node-1,true)||p.x===SIZE-1&&travel(state,state.node+1,true)))view.center();
@@ -216,26 +224,39 @@ async function turn(input={},retry=false){
   if(!next)return;
   controller=new AbortController();busy=true;render();
   const signal=controller.signal;
-  let generated=false;
+  let generated=false,deferred=false;
+  const c=activeDirector(),reserve=c?allocation(c,()=>{deferred=true}):null;
+  const inspecting=c?.flags.inspector,turnRecords=new Map();
+  const collect=(a,fields)=>{
+    if(!inspecting)return;
+    const entry=turnRecords.get(a.id)||{turn:next.turn,name:a.name};
+    turnRecords.set(a.id,Object.assign(entry,fields));
+  };
   try{
     await advance(next,{},async(s,a,asked,check)=>{
       $('#mode').textContent=identity(s,a)+' is thinking…';
-      const response=await choose({...config,inspect:({body,tokens,output,limit,trimmed,corrected})=>{
-        lastRequests.set(scope,{body,tokens,output,limit,trimmed,corrected,name:a.name,turn:s.turn});
+      const response=await choose({...config,director:c,reserve,received:inspecting?data=>collect(a,data):null,inspect:payload=>{
+        const {body,tokens,output,limit,trimmed,corrected}=payload;
+        collect(a,payload);
+        if(!c||inspecting)lastRequests.set(scope,{body,tokens,output,limit,trimmed,corrected,name:a.name,turn:s.turn});
       }},s,a,asked,check,signal);
       generated=true;return response;
-    });
+    },c,inspecting?collect:null);
     if(!signal.aborted){
-      if(generated)delete next.direction;
+      if(deferred)toast('Turn token cap reached. Waiting requests preserved.');
+      if(inspecting){
+        traces.unshift(...[...turnRecords.values()].slice(0,16));traces.splice(16);
+      }
+      if(generated&&(!c||c.on.world))delete next.direction;
       state=next;
       save(retry?'retry':'round');view.follow();
       if((state.discoveries||[]).length>before)toast('New draft · Catalog → Actions');
     }
   }catch(err){
     if(signal.aborted)toast('Turn cancelled.');
-    else dialog('AI turn failed','CircleAlert','<p class="alertBox">'+esc(errorMessage(err))+'</p>'+
+    else{controller.abort();dialog('AI turn failed','CircleAlert','<p class="alertBox">'+esc(errorMessage(err))+'</p>'+
       sub('The turn and clock are unchanged. Trying again sends a new request.')+
-      row(btn('retryFailed:'+(retry?'retry':'turn'),icon('RefreshCw',15)+' Try again','primary')+btn('settings','Settings')));
+      row(btn('retryFailed:'+(retry?'retry':'turn'),icon('RefreshCw',15)+' Try again','primary')+btn('settings','Settings')))}
   }
   finally{busy=false;render()}
 }
@@ -306,6 +327,7 @@ function showMenu(id=selected){
   try{localStorage.setItem(currentKey,selected)}catch{}
 }
 function enter(data,design=false,hideMenu=true){
+  traces.length=0;
   state=data.state;slot=data.slot;$('#toast').hidden=true;
   editing=design;scope=design?'design-'+selected:slot.id;
   historyLog=timeline();
@@ -543,14 +565,17 @@ function generationTabs(){
     row(area('Stop sequences · one per line','stops',g.stops,2))+
     sub('Short outputs or stop sequences may cut off the JSON reply. Reasoning uses the same output allowance.')+
     row(btn('resetGeneration','Reset parameters'))+'</div>'+
-    '<div id="prompts" hidden><h3>Master Prompt</h3>'+
-    sub('Edits apply to all worlds. Keep the JSON action rules in the system prompt. Use {{scene}} once in the raw template for live character and scene data.')+
+    '<div id="prompts" hidden><h3>Prompts</h3>'+
+
     row(select('Reply length for engaged characters','replyStyle',Object.entries(replyStyles),g.replyStyle||'detailed'))+
     sub('Length applies to the whole scene response. Quiet turns can be shorter. Dialogue is optional.')+
+    '<div id="vPromptHint">'+row(btn('settingsTab:director','V2 · Open prompt manager'))+'</div>'+
+    '<div id="legacyPrompts"><h3>V1 · Master Prompt</h3>'+
+    sub('Keep the JSON rules and one {{scene}} in the raw template. V2 keeps separate instructions.')+
     row(area('System prompt','systemPrompt',g.systemPrompt||rules,9))+
     row(area('Raw prompt template','rawPrompt',g.rawPrompt||sceneTemplate,4))+
     row(btn('compactPrompt','Use compact system')+btn('resetPrompts',icon('RotateCcw',15)+' Restore defaults'))+
-    '<hr><h3>Request inspector</h3>'+
+    '</div><hr><h3>Request inspector</h3>'+
     sub('Preview uses the current form and world snapshot. Last sent shows the actual last NPC request body in this page, without connection headers. Keep private character details in mind when sharing.')+
     row(select('Character','previewActor',people,target.value))+
     row(btn('previewPrompt','Preview')+btn('lastPrompt','Last sent'))+
@@ -579,10 +604,10 @@ function wireGeneration(f){
     clear();
     try{
       const fields=Object.fromEntries(new FormData($('#panel form')));
-      const c={provider:fields.provider,model:fields.model.trim(),effort:fields.effort,capabilities:modelMetadata(fields,config),generation:generationFields(f,fields)};
+      const c={director:studio.collect(),provider:fields.provider,model:fields.model.trim(),effort:fields.effort,capabilities:modelMetadata(fields,config),generation:generationFields(f,fields)};
       const a=state.people[fields.previewActor],interval=Number(fields.interval);
       const preview={...state,options:{...state.options,...visionOptions(fields)}};
-      const scene=perception(preview,a,!!state.pending[a.id],interval>0&&(state.rounds[state.node]+1)%interval===0);
+      const scene=perception(preview,a,!!state.pending[a.id],interval>0&&(state.rounds[state.node]+1)%interval===0,c.director);
       show(a.name+' · Preview',prepare(c,rules,scene,true));
     }catch(err){estimate.textContent=err.message}
   };
@@ -624,7 +649,10 @@ function wireGeneration(f){
 }
 function settingsDialog(){
   const o=state.options;
-  form('Settings','Settings','<div id="general">'+row('<h3>Model connection</h3>')+
+  form('Settings','Settings','<div id="general">'+
+    row(select('AI system','engineVersion',[[1,'V1 · Classic'],[2,'V2 · Director']],director.version))+
+    '<div id="vShortcut">'+row(btn('settingsTab:director','Customize V2','primary'))+'</div>'+
+    row('<h3>Model connection</h3>')+
     sub('AI is required for turns. The provider, model and key are saved across worlds in this browser. Only save credentials on a trusted device.')+
     '<div id="storageStatus" role="status">'+esc(storageWarning)+'</div>'+
     row(select('Provider','provider',Object.entries(providers).map(([id,v])=>[id,v[0]]),config.provider))+
@@ -645,11 +673,14 @@ function settingsDialog(){
     hearingControls(o)+'<hr>'+row(check('Show hearing area on map','overlay',o.overlay))+
     row(select('Listener','listener',[['','All local NPCs'],...local(state).map(a=>[a.id,a.name])],o.listener))+
     '<div class="scale"></div><div class="legend"><span>Silent</span><span>Unlikely</span><span>Certain</span></div>'+
-    sub('The combined map shows the best chance among local NPCs. Each listener rolls once per spoken line. Hearing does not force a reply.')+'</div>'+visionControls(o)+generationTabs(),async d=>{
+    sub('The combined map shows the best chance among local NPCs. Each listener rolls once per spoken line. Hearing does not force a reply.')+'</div>'+visionControls(o)+generationTabs()+'<div id="director" hidden></div>',async d=>{
       endpoint(d.url);
       const generation=generationFields(f,d),capabilities=modelMetadata(d,config);
       const limits=modelProfile({...d,capabilities});
       if(generation.maxTokens&&Math.min(generation.maxTokens,limits.outputCap)>=Math.min(generation.context??limits.values.context,limits.contextCap))throw Error('Max output must be smaller than Max context.');
+      const priorVersion=director.version;
+      director=studio.save();
+      if(director.version!==priorVersion||director.version===2&&!director.flags.inspector){traces.length=0;lastRequests.clear()}
       try{localStorage.setItem(generationKey,JSON.stringify(generation))}catch{toast('Generation settings kept for this page only.')}
       config={provider:d.provider,url:d.url.trim(),model:d.model.trim(),key:d.key.trim(),effort:f.effort.value,capabilities};
       const form=$('#panel form');
@@ -660,14 +691,15 @@ function settingsDialog(){
       Object.assign(o,visionOptions(d),{hearing:d.hearing,hearingScale:+d.hearingScale,wallLoss:+d.wallLoss,doorLoss:+d.doorLoss,overlay:!!d.overlay,listener:d.listener,roomNames:!!d.roomNames,grid:!!d.grid,labels:!!d.labels,neighbors:!!d.neighbors,interval:Math.max(0,Math.floor(+d.interval)),budget:+d.budget});
       if(form.isConnected)panel.close();commit();
     });
-  $('.content').insertAdjacentHTML('beforebegin',tabbar([['general','General'],['hearing','Hearing'],['vision','Vision'],['parameters','Parameters'],['prompts','Prompts']],'general','settingsTab:'));
+  $('.content').insertAdjacentHTML('beforebegin',tabbar([['general','General'],['director','V2'],['hearing','Hearing'],['vision','Vision'],['parameters','Parameters'],['prompts','Prompts']],'general','settingsTab:'));
   const f=$('#panel form').elements, box=$('#modelList'),status=$('#modelStatus');
+  studio=directorEditor($('#panel form'),director,traces);
   wireVision(f);
   const showEffort=wireGeneration(f);
   f.url.oninput=()=>{f.key.value='';f.model.value='';box.hidden=true;status.textContent='';showEffort()};
   f.provider.onchange=()=>{f.url.value=providers[f.provider.value][1];f.url.oninput()};
   f.key.autocomplete='off';f.key.value=config.key||'';
-  panel.addEventListener('close',()=>{f.key.value=''},{once:true});
+  panel.addEventListener('close',()=>{f.key.value='';studio=null},{once:true});
   $('[data-do=forgetDevice]').onclick=async()=>{
     try{
       await forgetConnection();
@@ -764,9 +796,10 @@ function handle(action){
     case 'room':panel.close();return turn({action:'visit',room:zones(state)[+id].name});
     case 'continue':return turn({action:'continue'});
     case 'settingsTab':
-      for(const name of ['general','hearing','vision','parameters','prompts']){
+      if(id==='director')studio.open();
+      for(const name of ['general','director','hearing','vision','parameters','prompts']){
         $('#'+name).hidden=name!==id;
-        $('[data-do="settingsTab:'+name+'"]').classList.toggle('active',name===id);
+        $('.tabs [data-do="settingsTab:'+name+'"]').classList.toggle('active',name===id);
       }
       $('.content').scrollTop=0;return;
     case 'back':return restore(historyLog.at-1);
@@ -838,6 +871,7 @@ function handle(action){
     case 'editdef':return editDefinition(id,k);
     case 'entry':return editEntry(id,k,v);
     case 'remove':return removeEntry(id,k,v);
+    case 'life':return characterEditor(state,state.people[id],director,{form,playing:!editing,finish(){commit();profile(id,1)}});
     case 'edit':return editPerson(id,k);
     case 'lock':{
       const a=state.people[id];a.locked[k]=!a.locked[k];commit();return profile(id,k==='clothes'?2:0);
@@ -960,7 +994,8 @@ function profile(id,tab=0){
     }
   } else if(tab===1){
     const partners=state.order.filter(v=>v!==id).map(v=>[v,identity(state,state.people[v])]);
-    html=row('<h3 class="grow">'+esc(a.mood)+'</h3>'+btn('edit:'+id+':mind',icon('Pencil',16)+' Edit'))+
+    html=(activeDirector()?row(btn('life:'+id,'V2 · Personality, life & inventory','primary')):'')+
+      row('<h3 class="grow">'+esc(a.mood)+'</h3>'+btn('edit:'+id+':mind',icon('Pencil',16)+' Edit'))+
       '<h3>Goal</h3>'+sub(esc(a.goal||'Not set'))+(a.plan?sub('On the way · '+esc(a.plan.room||objects[a.plan.object]||state.people[a.plan.target]?.name||a.plan.action)):'')+
       '<h3>Motivation</h3>'+sub(esc(a.motivation||'Not set'))+
       '<hr>'+row(select('Feelings toward','other',partners,partners[0]?.[0]))+'<div id="bonds"></div>';

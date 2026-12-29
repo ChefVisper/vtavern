@@ -1,3 +1,4 @@
+import {compose} from './composer.js';
 import {native,profile,samplingOptions} from './model-settings.js';
 import {rules,actionRequirement} from './prompt.js';
 
@@ -45,11 +46,16 @@ export function optionsFrom(fields){
 // requested output (including reasoning) before reducing optional evidence.
 const encoder=new TextEncoder();
 const estimate=text=>Math.ceil(encoder.encode(text).length/3.3)+24;
-function fit(system,template,data,budget){
+function fit(system,template,data,budget,custom,v2){
   let view=data;
-  const render=()=>template.replace(sceneTemplate,()=>JSON.stringify(view));
-  let input=render();
-  const cost=()=>estimate(system+'\nScene data\n'+input+'\nJSON response\n');
+  const render=()=>custom?custom(view):template.replace(sceneTemplate,()=>JSON.stringify(view));
+  let input=render(),previous,amount;
+  const cost=()=>{
+    if(previous!==input){
+      previous=input;amount=estimate(system+'\nScene data\n'+input+'\nJSON response\n');
+    }
+    return amount;
+  };
   const before=cost();
   if(before>budget&&data?.self){
     view=structuredClone(data);
@@ -111,21 +117,31 @@ function fit(system,template,data,budget){
     if(cost()>budget){
       view.objects=[];view.history=view.history.slice(-1);input=render();
     }
+    if(v2&&cost()>budget){
+      // Retain the other party and the current message even in crowded rooms.
+      view.nearby=view.nearby.filter(b=>b.id===focus||b.id===view.activity?.with);
+      if(view.heard)view.heard=view.heard.filter(b=>b.id===focus);
+      if(view.inventory)view.inventory=view.inventory.slice(0,4);
+      input=render();
+    }
   }
   const tokens=cost();
-  if(tokens>budget)throw Error('Context too small. Increase Max context or lower Max output.');
+  if(tokens>budget)throw Error('Context too small. Check the input budget, Max context and Max output.');
   return {input,tokens,trimmed:tokens<before,view};
 }
 export function prepare(c,system,data,roleplay=false){
   const k=c.provider,opts=optionsFrom(c.generation||{});
-  if(roleplay)system=(opts.systemPrompt||rules)+'\n\n'+actionRequirement;
+  const v2=roleplay&&c.director?.version===2?c.director:null;
+  if(roleplay&&!v2)system=(opts.systemPrompt||rules)+'\n\n'+actionRequirement;
   const settings=profile(c);
   const limit=Math.min(opts.context??settings.values.context,settings.contextCap);
-  const output=Math.min(opts.maxTokens??Math.min(settings.values.maxTokens,Math.floor(limit/2)),settings.outputCap);
+  const output=Math.min(opts.maxTokens??Math.min(settings.values.maxTokens,Math.floor(limit/2)),settings.outputCap,v2?.output??Infinity);
   if(output>=limit)throw Error('Max output must be smaller than the effective context ('+limit+').');
-  const template=roleplay&&opts.rawPrompt||sceneTemplate;
-  if(roleplay&&data?.self)data={...data,replyStyle:replyStyles[opts.replyStyle||'detailed']};
-  const {input,tokens,trimmed,view}=fit(system,template,data,limit-output);
+  const template=roleplay&&!v2&&opts.rawPrompt||sceneTemplate;
+  if(roleplay&&data?.self&&(!v2||v2.on.style))data={...data,replyStyle:replyStyles[opts.replyStyle||'detailed']};
+  const compiled=v2&&compose(v2,data);
+  if(compiled)system=compiled.system;
+  const {input,tokens,trimmed,view}=fit(system,template,data,Math.min(limit-output,v2?.input??Infinity),compiled?.render,v2);
   const prompt=system+'\nScene data\n'+input+'\nJSON response\n';
   const sampling=samplingOptions(settings,opts);
   let body;

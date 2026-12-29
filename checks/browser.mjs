@@ -136,7 +136,7 @@ await import('../server.mjs');
  await p.selectOption('[name=replyStyle]','immersive');await fill('systemPrompt','Custom test system');await fill('rawPrompt','Scene follows {{scene}}');
  await click('previewPrompt');const preview=JSON.parse(await p.inputValue('#payload'));
  assert.match(preview.messages[1].content,/Immersive/);
- assert.equal(preview.messages[0].content,'Custom test system');assert.equal(preview.temperature,.55);
+ assert.match(preview.messages[0].content,/^Custom test system\s+Perception and continuity/);assert.equal(preview.temperature,.55);
  assert.ok(preview.messages[1].content.startsWith('Scene follows '));assert.ok(!JSON.stringify(preview).includes('test-only'));
  await click('compactPrompt');assert.ok((await p.inputValue('[name=systemPrompt]')).length<3000);
  await click('resetPrompts');assert.ok((await p.inputValue('[name=systemPrompt]')).length>3000);await submit();

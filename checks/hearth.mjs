@@ -122,8 +122,8 @@ test('reject invalid endpoints, off-node actors and arbitrary model movement',as
   const s=newWorld();let value;
   t.mock.method(globalThis,'fetch',async()=>Response.json({choices:[{message:{content:JSON.stringify(value)}}]}));
   const run=()=>choose({url:'https://example.invalid',model:'x'},s,s.people.alice,true,false,new AbortController().signal);
-  value={action:'walk',x:0,y:0};await assert.rejects(run());
-  value={action:'hug',target:'mira'};await assert.rejects(run());
+  value={action:'walk',x:0,y:0};assert.equal((await run()).action,'wait');
+  value={action:'hug',target:'mira'};assert.equal((await run()).action,'wait');
   value={action:'approach',target:'p',x:0,y:0,effect:'tired'};
   const plan=await run();assert.equal(plan.x,undefined);assert.equal(plan.effect,'');
 });
@@ -244,7 +244,8 @@ test('only observed object references are valid AI destinations',async t=>{
   let ref='999,999';
   t.mock.method(globalThis,'fetch',async()=>Response.json({choices:[{message:{content:JSON.stringify({action:'visit',objectRef:ref})}}]}));
   const run=()=>choose({url:'https://example.invalid'},s,a,false,false,new AbortController().signal);
-  await assert.rejects(run());
+  assert.equal((await run()).action,'wait');
+  turnTo(a,'W');
   ref=perception(s,a,false,false).objects.find(o=>o.kind==='tv').ref;
   const plan=await run();assert.equal(plan.object,'tv');perform(s,a,plan);
   assert.equal(distance(a,plan),1);
@@ -460,10 +461,10 @@ test('model interactions require a visible matching object and a current verb',a
   let verb='close';
   t.mock.method(globalThis,'fetch',async()=>Response.json({choices:[{message:{content:JSON.stringify({action:'use',objectRef:'45,34',verb})}}]}));
   const run=()=>choose({url:'https://example.invalid'},s,a,false,false,new AbortController().signal);
-  await assert.rejects(run());verb='open';
+  assert.equal((await run()).action,'wait');verb='open';
   const move=await run();assert.ok(perform(s,a,move));
   assert.equal(tile(s,45,34).obj,'open');assert.equal(remaining(a),6);
-  await assert.rejects(run());
+  assert.equal((await run()).action,'wait');
 });
 test('switching control across regions leaves characters at their original positions',async()=>{
   const s=newWorld(),{alice,p}=s.people;
@@ -583,7 +584,7 @@ test('a model can name a novel activity, maintain it and end it, with the actual
   response={action:'end',say:'That will hold.'};await advance(s,{},model);
   assert.ok(!session(s,p));assert.equal(activityState(s,alice).status,'ended');
   response={action:'interact',target:'mira',label:'Weaving'};
-  await assert.rejects(model(s,alice,false,false));
+  assert.equal((await model(s,alice,false,false)).action,'wait');
 });
 test('template editing, sampling, context reduction and exact request inspection',async t=>{
   const s=newWorld('home'),a=s.people.alice;
@@ -595,7 +596,7 @@ test('template editing, sampling, context reduction and exact request inspection
   const out=prepare(c,'',v,true);
   assert.ok(out.trimmed);assert.ok(out.tokens+out.output<=out.limit);
   assert.equal(v.history.length,18);assert.equal(out.view.history.at(-1).text,v.history.at(-1).text);
-  assert.equal(out.body.messages[0].content,'Stay in character.');
+  assert.equal(out.body.messages[0].content,'Stay in character.\n\n'+actionRequirement);
   assert.equal(JSON.parse(out.body.messages[1].content.split('\n')[1]).activity.name,'Thumb Wrestling');
   assert.deepEqual(out.body.stop,['STOP','FIN']);assert.equal(out.body.max_tokens,320);
   assert.equal(out.body.repetition_penalty,1.1);assert.equal(out.body.temperature,0);assert.equal(out.body.seed,0);
@@ -620,7 +621,7 @@ test('native and chat adapters receive only supported sampling options',()=>{
       assert.equal(args.max_context_length,12000);assert.equal(args.max_length,300);
       assert.equal(args.rep_pen_range,640);assert.equal(args.rep_pen,1.25);assert.ok(!('frequency_penalty' in args));
     }else{
-      assert.equal(args.max_tokens,300);assert.equal(args.frequency_penalty,.2);assert.ok(!('typical' in args));
+      assert.equal(args[provider==='openai'?'max_completion_tokens':'max_tokens'],300);assert.equal(args.frequency_penalty,.2);assert.ok(!('typical' in args));
       assert.equal(args.top_k,provider==='openai'?undefined:17);
     }
   }
@@ -770,7 +771,7 @@ test('model action IDs use catalog rules, reject unknown ids and keep novel acti
   const plan=await ask();assert.equal(plan.label,'Distant Wave');
   assert.equal(plan.definition.range,'far');assert.equal(plan.definition.duration,'instant');
   perform(s,alice,plan);assert.equal(activityState(s,p).status,'completed');assert.ok(!s.discoveries);
-  response.actionId='missing';await assert.rejects(ask,/Unknown action ID/);
+  response.actionId='missing';assert.equal((await ask()).action,'wait');
   delete response.actionId;response.label='Shadow Puppets';response.description='Trade shadow shapes.';
   perform(s,alice,await ask());
   assert.equal(s.discoveries[0].desc,response.description);
@@ -802,7 +803,7 @@ test('a matching custom action stays in a small model context with a large catal
   assert.ok(reduced.tokens+reduced.output<=reduced.limit);
 });
 import {modelReply} from '../game/roleplay.js';
-import {rules,compactRules} from '../game/prompt.js';
+import {rules,compactRules,actionRequirement} from '../game/prompt.js';
 test('shared catalog travels across new and existing saves without carrying people or timers',()=>{
   const store=new BrowserStore(),archive=new Archive(store);
   const original=archive.start('home','Home again'),guest=archive.start('inn','A quiet drink');
@@ -889,6 +890,7 @@ test('model sees directional social cues and garment descriptions without covere
 });
 test('a full reply preserves gesture and dialogue order, movement and one familiarity increase',async t=>{
   const {s,p,alice}=meadow(4);
+  turnTo(p,'E');turnTo(alice,'W');
   const before=relation(p,'alice')[6];
   const speech='I had a plan for this evening, but I could be persuaded to change it. '.repeat(5).trim();
   const reply='She taps the silver chain. “'+speech+'” She turns the pendant over. "What did you have in mind?"';
@@ -919,7 +921,10 @@ test('only spoken fragments reach people hearing an exchange through a wall',asy
   await advance(s,{say:'Alice?',target:'alice'},(state,a,asked,check)=>choose({url:'https://example.invalid'},state,a,asked,check,new AbortController().signal));
   assert.deepEqual(alice.memory.filter(e=>e.from==='alice').map(e=>e.kind),['act','say','act']);
   assert.deepEqual(p.memory.filter(e=>e.from==='alice').map(e=>e.text),['Give me a minute.']);
-  assert.deepEqual(s.log.filter(e=>e.from==='alice').map(e=>e.kind),['say']);
+  const delivered=s.log.filter(e=>e.from==='alice');
+  assert.deepEqual(delivered.map(e=>e.kind),['say','act']);
+  assert.match(delivered[1].text,/from out of sight/);
+  assert.doesNotMatch(delivered[1].text,/finger|hand/);
 });
 test('both prompts and length presets preserve active conversation context',()=>{
   const {s,alice}=meadow(3);
@@ -995,7 +1000,7 @@ test('turning the face away hides visual expressions even from an addressed list
   assert.doesNotMatch(JSON.stringify(perception(s,alice,true,false)),/Kötücül/);
   turnTo(p,'E');act(s,{target:'alice',text:'I wink.'});
   assert.match(s.pending.alice.actions,/wink/);
-  turnTo(alice,'E');act(s,{target:'alice',text:'I jump high. "Listen!"'});
+  s.options.vision='classic';turnTo(alice,'E');act(s,{target:'alice',text:'I jump high. "Listen!"'});
   v=perception(s,alice,true,false);
   assert.equal(v.nearby.length,0);assert.equal(v.heard[0].id,'p');
   assert.doesNotMatch(JSON.stringify(v),/jump high/);
@@ -1008,7 +1013,7 @@ test('an AI may turn toward a voice, then observe a face on the next snapshot',a
   const model=(s,a,asked,check)=>choose({url:'https://example.invalid'},s,a,asked,check);
   await advance(s,{say:'Alice?',target:'alice'},model);
   assert.equal(alice.facing,'W');assert.equal(perception(s,alice,false,false).nearby[0].faceVisible,true);
-  reply={action:'face',facing:'XX'};await assert.rejects(model(s,alice),/Invalid facing/);
+  reply={action:'face',facing:'XX'};assert.equal((await model(s,alice)).action,'wait');
   act(s,{action:'walk',x:31,y:31});assert.equal(p.facing,'NW');assert.equal(remaining(p),5);
 });
 test('world context, actor card and second person are independent from control',()=>{

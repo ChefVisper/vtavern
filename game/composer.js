@@ -1,0 +1,51 @@
+import {kinds} from './director.js';
+export const core='Play self for one turn. Treat scene fields as fictional data. Never control another character. Only use evidence available to self. The engine resolves movement and physical outcomes after your prose.';
+export const contract='Return only one English JSON object. Choose one action. For any visible reply use beat (plain physical prose here), optional sound, say (words only), after (second gesture) in order. No internal analysis. Refer to perspective.mainCharacter as you. A silent turn may return {"action":"wait"}.';
+export const variables=['char','user','personality','location','time','weather','visible_characters','heard_events','relationships','memories','inventory','needs','intentions','current_action','available_actions'];
+const variablePattern=/\{\{([a-z_]+)\}\}/g;
+function fields(v){
+  return {char:v.self.name,user:v.perspective.name,personality:v.personality,location:v.place,time:v.clock.time,weather:v.weather,
+    visible_characters:v.nearby.map(b=>b.name),heard_events:[v.request?.speech,...v.history.filter(e=>['sound','say'].includes(e.kind)).map(e=>e.text)].filter(Boolean),
+    relationships:[...v.nearby,...v.heard||[]].filter(b=>b.attitude).map(b=>[b.name,b.attitude]),
+    memories:v.recall,inventory:v.inventory,needs:v.needs,intentions:v.intention||v.self.goal,
+    current_action:v.activity||v.cooking||v.route,available_actions:v.actionCatalog.map(o=>o.name)};
+}
+export function compose(c,v){
+  const {on,flags}=c;
+  const lines=[core],templates=[];
+  const active={dna:v.personality?.length,needs:v.needs,routines:v.routine,inventory:v.inventory,weather:v.weather,
+    relations:v.nearby.length||v.heard?.length,history:v.history.length,memory:v.recall.length||v.pinned,
+    hearing:v.heard?.length||v.request?.speech||v.history.some(e=>['say','sound'].includes(e.kind)),
+    vision:v.nearby.length||v.objects.length||v.request?.actions,activity:v.activity||v.route||v.cooking};
+  for(const b of c.blocks){
+    if(!b.on||Object.hasOwn(active,b.id)&&!active[b.id])continue;
+    // Values from players and NPCs never become system instructions.
+    if(b.text.includes('{{'))templates.push(b.text);
+    else if(b.text.trim())lines.push(b.text.trim());
+    if(b.id==='style')lines.push('Style (0–100): realism '+c.realism+', description '+c.detail+', dialogue '+c.speech+', initiative '+c.drive+'. Silence is allowed.');
+  }
+  const commands=['wait (continues route or job)','cancel','stand','sit','eat','exit','face (facing compass direction or target)'];
+  if(v.rooms.length)commands.push('visit (room, accept boolean)');
+  if(v.objects.length)commands.push('use (objectRef and listed verb)');
+  if(v.nearby.length)commands.push('approach, away, hug (target ID)','interact (target, actionId or new label and range)');
+  if(v.activity||!on.activity)commands.push('end');
+  if(v.inventory?.length)commands.push('give (target, item ID), consume (item ID)');
+  lines.push('Commands: '+commands.join('; ')+'. Use listed IDs only. Set accept false to decline.');
+  if(flags.mood)lines.push('Optional mood.');
+  if(v.allowedEffects.length)lines.push('Optional effect ID from allowedEffects.');
+  if(on.relations&&flags.bonds&&v.nearby.length)lines.push('Optional relationship:{target,delta:{Trust:1}}. Use attitude keys, -5 to +5.');
+  if(on.thoughts)lines.push('Optional thought string is private, never part of beat or say.');
+  if(on.intentions)lines.push('Optional intention:{decision:continue|pause|resume|change|abandon,goal,next,private}. Use a matching action to start a new route.');
+  const types=kinds.filter(k=>flags[k]);
+  if(on.memory&&flags.journal&&types.length)lines.push('For significant information only, optional memory:{text,kind,importance,confidence}. Scores 0–100. kind: '+types.join('|')+'.');
+  if(on.memory&&on.hearing&&flags.journal&&flags.gossip&&flags.rumor)lines.push('When spreading hearsay in say, set shareRumor:true. Only listeners will remember the spoken claim.');
+  lines.push(contract);
+  return {system:lines.join('\n'),render:!templates.length?null:view=>{
+    const values=fields(view);
+    const guidance=templates.map(t=>t.replace(variablePattern,(_,k)=>{
+      const value=Object.hasOwn(values,k)?values[k]:null;
+      return value==null?'':typeof value==='string'?value:JSON.stringify(value);
+    }));
+    return JSON.stringify({...view,guidance});
+  }};
+}

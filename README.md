@@ -1,4 +1,4 @@
-# vTavern 0.8.1
+# vTavern 0.9.0
 
 [Versioned roadmap and implementation notes in Turkish](TODO.md)
 
@@ -33,6 +33,26 @@ For subsequent updates, use the folder containing your main checkout, stop the s
 git pull --ff-only origin main
 node server.mjs
 ```
+
+## Switch between V1 and V2
+
+Select **Settings → General → AI system** and save. V1 Classic is the default and uses the existing Master Prompt, raw template and per-save response count. V2 Director has independent prompt blocks and scheduling. Switching back keeps your V2 data. The engine choice, profiles, provider and model parameters are device-wide. Character details, private records, activities and items belong to the current game or starting design. You can keep an existing save.
+
+### V2 quick start
+
+1. Open **Settings → V2**. Choose **Balanced** and press **Apply**. The profile replaces the current draft. To preserve edits first give the draft a unique name and choose **Save copy**. Save Settings to persist changes. Cancel discards all draft changes, including deleted profiles.
+2. In **Prompt manager**, use the checkboxes to disable individual blocks, arrows to change order and pencils to edit. Add your own instructions with **Custom block**. Core control and output rules stay fixed. Variables such as `{{char}}`, `{{heard_events}}` and `{{needs}}` expand in the scene message, after filtering. Preview the selected character in **Prompts** without making a request.
+3. In **Behavior & realism**, choose how much dialogue and description you want. For a relaxed story try **Casual**. **Novel** favors rich prose. **Simulation** enables local routines and multi-turn cooking. **Fast** favors direct interactions with a shorter output cap. Choose **Needs & rates** to pause any of ten needs or adjust rates separately. The clock controls elapsed time.
+4. Open **Characters → Mind → V2** to edit eight personality scores, current needs, short-term goal, hidden motive, hourly schedule, private memories and inventory. A routine can span midnight. Set a destination for automatic room travel. The optional local routine switch lets idle NPCs act on high needs. A three-stage cooking job advances on quiet turns in reach of the oven. With inventory enabled and room in the bag, it produces a meal. Give an item to an adjacent character or consume your own food or drink.
+5. Use **AI Inspector** to review up to 16 recent decisions in the current session. Compare perception, sent request, parsed scene fields, delivery and state changes. It shows elapsed request time and reported usage when available. Saving with recording off clears the inspector. It can contain private fictional thoughts and memories. Connection headers and provider reasoning are excluded.
+
+### How V2 controls cost and knowledge
+
+- **Economy** prioritizes player messages and shared interactions. **Hybrid** adds reactions to relevant sounds and periodic idle decisions. **Full AI** considers every eligible NPC in the active region. Increase both the response and background limits to run more NPCs. Defaults allow one response per turn. Each additional response can incur charges.
+- **Performance & token budgets** sets input and output ceilings per request, a separate total per turn, recent history and memory allowances, background slots and parallelism. Zero total disables the extra turn cap. Each reservation uses estimated input plus maximum output. Deferred requests wait for a later turn. If one request exceeds the entire turn allowance, increase that allowance. A provider compatibility retry can still occur. Estimates vary by tokenizer.
+- At parallelism 1, actors can react to earlier actions. Higher values group decisions from a common snapshot and apply validated commands in order. NPCs can continue accepted routes without another request. The player can stop an unfinished round.
+- Perception switches control prompt evidence. They do not erase past events or change the map overlay. Memories distinguish episodes, knowledge, beliefs, secrets, rumors, promises and suspicions. A speaker can flag a spoken rumor. Only actual listeners receive the spoken claim. Model reliability varies. Keep private details out of shared cards, global notes and public speech.
+- V2 weather uses three-hour periods or a fixed override. Optional weather discomfort accelerates discomfort in rain, storms or snow outside labeled rooms. For immersion without additional pressure, leave weather on and weather discomfort off.
 
 ## Main menu and saves
 
@@ -125,7 +145,7 @@ The vChat adapters were ported for OpenRouter, NanoGPT, OpenAI, Gemini, Groq, Mi
 
 The default budget is one generated NPC response per turn. The addressed NPC gets priority. Characters outside the budget may continue their accepted routes. New instructions wait for their next model turn. Auto-fill buttons can make additional calls. Status suggestions are checked every three local turns by default, and setting zero disables new automatic effects. A provider may charge for usage. Model calls transmit the relevant character profile, visible scene, memories and notes. AI Horde jobs may be processed by third-party workers. Never include sensitive personal information. Stop cancels an uncommitted turn. If generation fails, a dialog displays the error code where available. The round stays uncommitted, including the clock, AP and status timers. Try again may submit fresh requests for earlier characters in that round.
 
-### Prompt and generation controls
+### V1 prompt and shared generation controls
 
 **Settings → Prompts → Reply length** offers **Brief** (20–45 words), **Detailed** (55–100, default) and **Immersive** (100–170). The ranges guide engaged replies. Model behavior and output limits still apply. Uninvolved NPCs can stay silent. Replies can alternate gestures and dialogue in order, such as `She checks the clasp. “Where did you find this?” She turns it over.` The engine handles movement and contact separately. Older act/say responses are supported too.
 

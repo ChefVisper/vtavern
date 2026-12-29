@@ -145,7 +145,12 @@ export async function request(c,system,data,abort=new AbortController().signal,r
   const k=c.provider,signal=AbortSignal.any([abort,AbortSignal.timeout(k==='horde'||['high','max'].includes(c.effort)?90000:45000)]);
   const payload=prepare(c,system,data,roleplay);
   const {body}=payload;
-  if(roleplay)c.inspect?.(payload);
+  if(roleplay){
+    c.reserve?.(payload);
+    c.inspect?.(payload);
+  }
+  const start=performance.now();
+  let usage;
   let answer;
   if(k==='horde')answer=await horde(c,body,signal);
   else if(k==='kobold'){
@@ -162,11 +167,18 @@ export async function request(c,system,data,abort=new AbortController().signal,r
       if(roleplay)c.inspect?.({...payload,body:revised,corrected:err.rejected});
       response=await json(url,options(c,signal,revised));
     }
+    usage=response.usage;
     const choice=response.choices?.[0];
     if(choice?.finish_reason==='length')throw Error('Output truncated. Raise Max output or reduce Thinking effort.');
     if(choice?.message?.refusal||choice?.finish_reason==='content_filter')throw Error('The provider declined this request.');
     answer=text?choice?.text:choice?.message?.content;
     if(Array.isArray(answer))answer=answer.filter(p=>p?.type==='text'||p?.type==='output_text').map(p=>p.text).join('');
   }
-  return decode(answer,roleplay);
+  const result=decode(answer,roleplay);
+  if(roleplay&&c.received){
+    const allowed=['action','beat','sound','say','after','reply','act','target','verb','room','objectRef','actionId','label','item','facing','accept','goal','nextGoal','remember','effect','relationship','mood','intention','thought','memory','shareRumor'];
+    c.received({response:Object.fromEntries(allowed.filter(k=>Object.hasOwn(result,k)).map(k=>[k,result[k]])),
+      latencyMs:Math.round(performance.now()-start),inputTokens:limit(usage?.prompt_tokens),outputTokens:limit(usage?.completion_tokens)});
+  }
+  return result;
 }

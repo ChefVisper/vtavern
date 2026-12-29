@@ -44,6 +44,7 @@ export function changeLine(s,id,text){
   if(!remove&&(!text?.trim()||text.length>4000))throw Error('Enter a line of up to 4000 characters.');
   const value=text?.trim(),previous=entry.text;
   for(const a of Object.values(s.people)){
+    forgetLinked(a,new Set([id]));
     const memory=a.memory.find(e=>e.id===id);
     const forget=remove||memory?.backView&&facial(value);
     if(memory){
@@ -87,6 +88,7 @@ export function replaceMessage(s,group,text){
     return [...list.slice(0,index),...items,...list.slice(index).filter(e=>!ids.has(e.id))];
   };
   for(const a of Object.values(s.people)){
+    forgetLinked(a,ids);
     const seen=a.memory.filter(e=>ids.has(e.id));
     const line=s.pending[a.id];
     const waiting=line?.events?.some(e=>ids.has(e.id));
@@ -125,4 +127,10 @@ export function replaceMessage(s,group,text){
     }
   }
   s.log=replace(s.log,fresh).slice(-180);
+}
+
+function forgetLinked(a,ids){
+  for(const key of ['thoughts','memories']){
+    if(a.life?.[key])a.life[key]=a.life[key].filter(e=>!e.sources?.some(id=>ids.has(id)));
+  }
 }
