@@ -6,65 +6,7 @@ import {playerOf,noise,tile,local,SIZE} from './world.js';
 import {boundary} from './rooms.js';
 import {architecture,neighbors} from './tiles.js';
 import {surface} from './pixels.js';
-const ink='#211c25';
-const canvas=(w,h=w)=>Object.assign(document.createElement('canvas'),{width:w,height:h});
-export const colors=['#eac37d','#f29873','#c6a4f1','#e2b477','#89b7dd','#87c6a1'];
-// Tunic, trim, darkest hair, mid, light, skin, cheek
-const palettes=[
-  ['#385e89','#79b6d5','#6a3721','#ae612d','#efac4d','#ffcf95','#cf7958'],
-  ['#9e3940','#ff9a56','#672531','#b83d27','#ef6b35','#ffcea1','#ef8667'],
-  ['#593a8e','#bf94da','#361f49','#6b4185','#ac70b9','#ffcd9d','#de8160'],
-  ['#864631','#dda651','#673120','#a55d32','#de9544','#ffcb93','#d2724e'],
-  ['#385575','#75a6bc','#1b1d2e','#344056','#617189','#d9996b','#ae5c46'],
-  ['#286049','#78b768','#503027','#875032','#bb8049','#efb181','#d27657']
-];
-const chars=[];
-export function character(index){
-  if(chars[index])return chars[index];
-  const c=canvas(24,30),ctx=c.getContext('2d');
-  const r=(x,y,w,h,v)=>{ctx.fillStyle=v;ctx.fillRect(x,y,w,h)};
-  const [coat,trim,dark,hair,hi,skin,cheek]=palettes[index];
-  const long=[1,2,5].includes(index);
-  // Boots, cape and sleeves
-  r(5,19,14,10,ink);r(6,22,5,6,'#56332a');r(13,22,5,6,'#56332a');
-  r(7,26,3,1,'#a26d4f');r(14,26,3,1,'#a26d4f');r(10,26,4,4,ink);
-  r(4,16,16,10,ink);r(3,18,18,6,ink);r(5,18,14,6,coat);
-  r(4,19,2,3,trim);r(18,19,2,3,trim);r(4,22,2,2,skin);r(18,22,2,2,skin);
-  r(7,20,10,5,coat); r(8,18,8,4,'#e3cdb3');r(10,18,4,2,cheek);
-  r(7,22,10,2,'#523431');r(11,22,2,2,'#e9af51');
-  r(7,18,2,4,trim);r(15,18,2,4,trim);
-  // Head with a one-pixel outline and side locks
-  r(5,3,14,15,ink);r(3,5,18,10,ink);r(7,2,10,3,ink);
-  if(long){r(3,9,5,11,ink);r(16,9,5,11,ink);r(4,10,3,9,hair);r(17,10,3,9,hair)}
-  r(4,6,16,8,dark);r(5,4,14,6,hair);r(7,3,10,3,hair);
-  r(6,8,12,8,cheek);r(7,9,10,8,skin);r(8,16,8,2,ink);r(9,16,6,1,skin);
-  r(5,11,2,3,skin);r(17,11,2,3,skin);r(7,14,2,1,cheek);r(15,14,2,1,cheek);
-  for(const x of [8,14]){r(x,11,2,3,ink);r(x,11,1,1,'#fff9d9')}
-  if(index===3||index===4){
-    r(6,14,2,2,dark);r(16,14,2,2,dark);r(8,15,8,3,dark);
-    r(10,14,4,2,hair);r(11,15,2,1,skin);r(8,10,2,1,dark);r(14,10,2,1,dark);
-    if(index===3){r(8,5,8,4,skin);r(9,4,6,1,cheek);r(10,6,3,1,'#fce0ae');r(9,19,6,3,'#e8d7b9')}
-  }
-  if(index!==3){
-    r(5,6,14,3,hair);r(5,8,3,3,dark);r(16,8,3,3,dark);
-    r(6,7,3,3,hair);r(13,7,3,3,hair);r(9,8,2,2,hair);
-    r(6,5,4,1,hi);r(8,4,5,1,hi);r(14,5,3,1,hi);r(6,6,2,1,hi);
-    if(index===0||index===4){r(4,3,4,3,ink);r(6,4,4,3,hair);r(12,1,4,3,ink);r(12,2,2,4,hair);r(8,3,2,3,hi);r(10,6,2,3,hi)}
-    if(index===1){r(2,4,5,6,ink);r(3,4,3,5,hair);r(3,5,2,2,hi);r(16,7,3,2,'#f1be51')}
-    if(index===2){r(4,6,2,12,dark);r(17,7,2,9,hair);r(16,5,3,2,'#dac8ee');r(17,4,1,4,'#ffda74')}
-    if(index===5){r(5,6,14,2,coat);r(7,6,9,1,trim);r(17,3,3,5,coat);r(18,2,2,4,trim)}
-  }
-  r(9,18,6,1,trim);
-  chars[index]=c;return c;
-}
-const portraits=[];
-export function portrait(i){
-  if(!portraits[i]){
-    const c=canvas(22),ctx=c.getContext('2d');
-    ctx.drawImage(character(i),-1,0);portraits[i]=c.toDataURL();
-  }
-  return portraits[i];
-}
+export {character,portrait,colors} from './actors.js';
 const cache=new Map();
 const seeded=new Set(['floor','grass','parquet','stone','wall','window','lamp','shelf','counter','table','bar']);
 export function texture(name,seed=0,join=0,off=false){

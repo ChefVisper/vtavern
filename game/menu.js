@@ -21,7 +21,7 @@ function preview(canvas,s){
     g.addColorStop(0,'#ffbf6390');g.addColorStop(1,'#f28e3200');
     ctx.fillStyle=g;ctx.fillRect(x-r*z,y-r*z,2*r*z,2*r*z);
   }
-  for(const a of local(s))ctx.drawImage(character(a.look),left+a.x*z-3,top+a.y*z-13,30,38);
+  for(const a of local(s))ctx.drawImage(character(a.look,a,s.catalog.clothes),left+a.x*z-1,top+a.y*z-13,26,37);
 }
 export function menuContents(root,archive,selected,{esc,btn}){
   const worlds=archive.worlds(),active=worlds.find(w=>w.id===selected)||worlds[0];
@@ -30,7 +30,7 @@ export function menuContents(root,archive,selected,{esc,btn}){
   const cards=worlds.map(w=>btn('world:'+w.id,
     '<span class="emblem">'+icon(w.base==='home'?'Castle':w.base==='inn'?'Beer':'Trees',22)+'</span><span><strong>'+esc(w.name)+
     '</strong><small>'+terrainLabel[w.base]+'</small></span>'+icon('ChevronRight',16),active.id===w.id?'selected':'')).join('');
-  const heroes=design.order.slice(0,5).map(id=>'<img alt="" title="'+esc(design.people[id].name)+'" src="'+portrait(design.people[id].look)+'">').join('');
+  const heroes=design.order.slice(0,5).map(id=>'<img alt="" title="'+esc(design.people[id].name)+'" src="'+portrait(design.people[id].look,design.people[id],design.catalog.clothes)+'">').join('');
   const slots=saves.map((save,i)=>btn('loadGame:'+save.id,
     '<img class="avatar" style="--tone:'+colors[save.look]+'" alt="" src="'+portrait(save.look)+'">'+
     '<span><strong>'+esc(save.name)+(i===0?' <em>Latest</em>':'')+'</strong><small>Turn '+save.turn+' · '+esc(save.actor)+(save.updated?' · '+date.format(save.updated):'')+'</small></span>'+icon('ChevronRight',19),'slot')).join('');

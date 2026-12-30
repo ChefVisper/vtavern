@@ -71,3 +71,16 @@ dialog:has(.wardrobe){width:592px}
  .socket small{font-size:9px}
  .dressTools h3{font-size:17px}
 }
+.catalogSprite{width:42px;height:42px;flex:none;object-fit:contain}
+.tryOn,.cutPreview{padding:12px;display:flex;gap:12px;align-items:center;border:1px solid #52423c;border-radius:12px;background:radial-gradient(ellipse at 15% 45%,#594031,#25232a 65%)}
+.tryOn>img{width:96px;flex:none}
+.tryOn .clothingDetail{min-width:0;flex:1;overflow-wrap:anywhere}
+.cutPreview img{width:64px;height:64px}
+.plinth{max-width:128px}
+@media(max-width:490px){
+  .tryOn{padding:8px;gap:6px}
+  .tryOn>img{width:80px}
+  .tryOn .clothingDetail{padding:8px;gap:6px;align-items:start;flex-direction:column}
+  .tryOn .clothingDetail img{width:40px;height:40px}
+  .tryOn .clothingDetail span{white-space:normal}
+}

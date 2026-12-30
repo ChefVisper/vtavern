@@ -55,3 +55,21 @@ test('long walls accept doors, room caches invalidate and multi-tile objects use
   assert.ok(perform(s,a,{action:'use',object:'bed',x:22,y:37,verb:'rest'},6));
   assert.equal(a.lying,true);
 });
+
+test('legacy outfits keep equipment, custom dyes and user definitions when new cuts arrive',async()=>{
+  const {collection,cutOf,dyeOf}=await import('../game/styles.js');
+  const s=newWorld(),a=s.people.alice,defs=s.catalog.clothes;
+  for(const id in collection())delete defs[id];
+  defs.blouse.color='#abc123';
+  defs.handmade={name:'Star circlet',desc:'Custom hat',slot:'head',color:'#85a513',cut:1};
+  a.gear={head:'handmade',body:'blouse',feet:'boots'};a.exposed={body:'blouse'};
+  const next=upgrade(JSON.parse(JSON.stringify(s))),after=next.catalog.clothes;
+  assert.deepEqual(next.people.alice.gear,a.gear);
+  assert.deepEqual(next.people.alice.exposed,a.exposed);
+  assert.deepEqual(after.handmade,defs.handmade);
+  assert.equal(after.circlet,undefined);
+  assert.equal(dyeOf('blouse',after.blouse),'#abc123');
+  assert.equal(cutOf('blouse',after.blouse),1);
+  assert.equal(after.woolCap.cut,2);
+  assert.deepEqual(upgrade(structuredClone(next)).catalog.clothes,after);
+});

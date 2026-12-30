@@ -12,6 +12,8 @@ import {changeLine,replaceMessage} from './journal.js';
 import {formatPart} from './roleplay.js';
 import {saveConnection,forgetConnection,readConnection} from './connection.js';
 import {wardrobe,wireWardrobe,itemSprite} from './wardrobe.js';
+import {cuts,cutOf,dyeOf} from './styles.js';
+import {paperDoll} from './actors.js';
 import {visibleSlot} from './appearance.js';
 import {Archive,originals} from './archive.js';
 import {menuContents} from './menu.js';
@@ -71,7 +73,7 @@ function draft(value){
 }
 writer.onchange=()=>{draft();message.placeholder=writer.value?'Write a scene as User…':'Act or “speak”…'};
 message.oninput=()=>draft(message.value);
-const face=a=>'<img data-id="'+a.id+'" class="avatar" style="--tone:'+colors[a.look]+'" src="'+portrait(a.look)+'" alt="'+esc(a.name)+'">';
+const face=(a,showGear=true)=>'<img data-id="'+a.id+'" class="avatar" style="--tone:'+colors[a.look]+'" src="'+portrait(a.look,showGear?a:null,state.catalog.clothes)+'" alt="'+esc(a.name)+'">';
 const btn=(doit,html,cls='',title='')=>'<button type="button" data-do="'+doit+'" class="'+cls+'" title="'+esc(title)+'">'+html+'</button>';
 const options=(pairs,selected)=>pairs.map(([id,name])=>'<option value="'+esc(id)+'" '+(String(id)===String(selected)?'selected':'')+'>'+esc(name)+'</option>').join('');
 const field=(label,name,v='',type='text',max=80)=>'<label>'+label+'<input name="'+name+'" type="'+type+'" maxlength="'+max+'" value="'+esc(v)+'"></label>';
@@ -150,7 +152,7 @@ function logRows(entries,editable=false){
       const style=t.kind==='say'?'spoken':t.kind==='act'?'narration':'cue';
       return '<span class="'+style+'">'+esc(formatPart(t))+'</span>';
     }).join(' ');
-    return divider+'<div class="line" style="--tone:'+colors[a.look]+'">'+face(a)+'<div><b>'+(e.parts[0].author?'User · ':'')+esc(identity(state,a))+'</b>'+prose+'</div>'+edit+'</div>';
+    return divider+'<div class="line" style="--tone:'+colors[a.look]+'">'+face(a,false)+'<div><b>'+(e.parts[0].author?'User · ':'')+esc(identity(state,a))+'</b>'+prose+'</div>'+edit+'</div>';
   }).join('');
 }
 let focusedActivity='';
@@ -1291,9 +1293,10 @@ function editEntry(id,kind,which){
     const def=defs[item.value];
     if(gear){
       const visible=$('[name=exposed]').checked||visibleSlot({...a,exposed:{}},which);
-      $('#hint').innerHTML='<div class="clothingDetail"><img alt="" src="'+itemSprite(which,item.value,def)+'">'+
+      const preview={...a,gear:{...a.gear,[which]:item.value},exposed:{...a.exposed,[which]:$('[name=exposed]').checked?item.value:null}};
+      $('#hint').innerHTML='<div class="tryOn"><img alt="On character" src="'+paperDoll(preview,defs)+'"><div class="clothingDetail"><img alt="" src="'+itemSprite(which,item.value,def)+'">'+
         '<div><strong>'+esc(def.name)+'</strong><small>'+esc(def.desc)+'</small><span>'+
-        icon(visible?'Eye':'EyeOff',14)+(visible?'Visible to others':'Covered layer')+(item.value===current?' · Equipped':'')+'</span></div></div>';
+        icon(visible?'Eye':'EyeOff',14)+(visible?'Visible to others':'Covered layer')+(item.value===current?' · Equipped':'')+'</span></div></div></div>';
       return;
     }
     if(tier)tier.parentElement.hidden=!def.levels.length;
@@ -1391,7 +1394,8 @@ function catalog(kind='perks'){
       return;
     }
     $('#results').innerHTML=matches.map(([id,o])=>btn('editdef:'+kind+':'+id,
-      '<div class="grow"><strong style="color:'+o.color+'">'+esc(o.name)+(o.levels?.length?' · I–V':'')+(o.slot?' · '+slots[o.slot]:'')+(o.duration?' · '+o.duration+' turns':'')+scopeTag(o)+'</strong><small>'+esc(o.desc)+'</small></div>'+icon('Pencil',15))).join('')||sub('No matches.');
+      (o.slot?'<img class="catalogSprite" alt="" src="'+itemSprite(o.slot,id,o)+'">':'')+
+      '<div class="grow"><strong style="color:'+esc(o.color)+'">'+esc(o.name)+(o.levels?.length?' · I–V':'')+(o.slot?' · '+slots[o.slot]:'')+(o.duration?' · '+o.duration+' turns':'')+scopeTag(o)+'</strong><small>'+esc(o.desc)+'</small></div>'+icon('Pencil',15))).join('')||sub('No matches.');
   };search.oninput();
 }
 function definitionIdea(kind,brief=''){
@@ -1423,14 +1427,15 @@ function editDefinition(kind,id,draft,brief,source){
   const sharing='<label class="scopeControl"><span><strong>Global</strong><small>'+
     (o.global?'Edits apply to all worlds. Switch off to stop sharing and keep a local copy.':'Share this definition with all worlds and saves in this browser.')+
     '</small></span><input name="global" type="checkbox" role="switch" aria-label="Global" '+(share?'checked':'')+'></label>';
-  form(catalogs[kind],'BookOpen',review+row(field('Name','name',o.name,'text',kind==='actions'?44:40)+field('Color','color',o.color,'color'))+
+  form(catalogs[kind],'BookOpen',review+row(field('Name','name',o.name,'text',kind==='actions'?44:40)+field('Color','color',kind==='clothes'?dyeOf(id,o):o.color,'color'))+
     row(area('Description','desc',o.desc,3))+sharing+(perk?row(check('Physical trait','body',o.body)+check('Tiered','leveled',o.levels?.length))+
       '<div id="levels" class="list">'+tiers.map((t,i)=>field('Tier '+t,'l'+i,o.levels?.[i],'text',180)).join('')+'</div>':
       kind==='actions'?row(select('Duration','duration',Object.entries(durations),o.duration)+
         select('Range in tiles','range',Object.entries(rangeLabels),o.range))+row(check('Self · no partner','self',o.self))+row(field('Chat triggers · comma separated','aliases',o.aliases,'text',240))+
         (!editing&&!id?row(check('Also add to future games in this world','future',false)):''):
       kind==='effects'?row(field('Default turns','duration',o.duration,'number')):
-      row(select('Clothing slot','slot',Object.entries(slots),o.slot))),d=>{
+      row(select('Clothing slot','slot',Object.entries(slots),o.slot)+select('Appearance','cut',[],0))+
+        '<div class="cutPreview"><img alt="Clothing sprite"><small>Changes the sprite in Outfit and on the map.</small></div>'),d=>{
       const key=id||crypto.randomUUID();
       const def={name:d.name.trim(),desc:d.desc.trim(),color:d.color};
       if(!def.name||!def.desc)throw Error('Name and description are required.');
@@ -1455,7 +1460,7 @@ function editDefinition(kind,id,draft,brief,source){
         if(!Number.isInteger(def.duration)||def.duration<1||def.duration>9999)throw Error('Duration must be 1–9999 turns.');
       }else{
         if(o.slot&&d.slot!==o.slot&&Object.values(state.people).some(a=>a.gear[o.slot]===id))throw Error('Unequip this item before moving its slot.');
-        def.slot=d.slot;
+        def.slot=d.slot;def.cut=+d.cut;
       }
       archive.shared.set(state,kind,key,def,!!d.global);
       commit();catalog(kind);
@@ -1467,6 +1472,16 @@ function editDefinition(kind,id,draft,brief,source){
       scope.onchange=()=>{future.disabled=scope.checked;future.closest('.row').hidden=scope.checked};
       scope.onchange();
     }
+  }
+  if(kind==='clothes'){
+    const slot=$('[name=slot]'),cut=$('[name=cut]'),color=$('[name=color]');
+    const refresh=()=>$('.cutPreview img').src=itemSprite(slot.value,id,{color:color.value,cut:+cut.value});
+    slot.onchange=()=>{
+      cut.innerHTML=options(Object.entries(cuts[slot.value]),o.slot===slot.value?cutOf(id,o):0);
+      refresh();
+    };
+    cut.onchange=color.oninput=refresh;
+    slot.onchange();
   }
   if(brief)$('[data-do=reviseIdea]').onclick=()=>definitionIdea(kind,brief);
   if(perk){

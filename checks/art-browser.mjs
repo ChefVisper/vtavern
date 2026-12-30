@@ -36,6 +36,53 @@ try{
     return Object.keys(objects).length;
   });
   console.log(count,'tile sprites and 160 joint configurations passed');
+  await page.evaluate(async()=>{
+    const {character,paperDoll,itemSprite}=await import('/game/actors.js');
+    const {newWorld,slots}=await import('/game/world.js');
+    const s=newWorld(),a=s.people.alice,defs=s.catalog.clothes;
+    const check=(ok,msg)=>{if(!ok)throw Error(msg)};
+    const sprite=()=>character(a.look,a,defs);
+    for(const slot in slots){
+      const images=new Set(),icons=new Set();
+      for(const [id,def] of Object.entries(defs)){
+        if(def.slot!==slot)continue;
+        // Equal dye ensures cuts differ in shape or detail.
+        def.color='#5989ca';a.gear={[slot]:id};
+        const img=sprite(),uri=img.toDataURL();
+        check(img.width===32&&img.height===46&&paperDoll(a,defs)===uri,id);
+        const icon=new Image();
+        icon.src=itemSprite(slot,id,def);await icon.decode();
+        check(icon.width===32&&icon.height===32,'icon '+id);
+        images.add(uri);icons.add(icon.src);
+      }
+      check(images.size===4&&icons.size===4,'distinct cuts '+slot);
+    }
+    a.gear={body:'shirt',coat:'jacket'};
+    const covered=sprite();
+    a.gear.body='tunic';check(covered===sprite(),'covered clothes leaked');
+    a.exposed={body:'tunic'};check(covered!==sprite(),'missing exposed detail');
+  });
+  console.log('48 distinct outfits and icons, preview parity and covered layers passed');
+  page.setDefaultTimeout(5000);
+  const choose=key=>page.click('[data-do="'+key+'"]');
+  const save=()=>page.click('#panel button[type=submit]');
+  const map=()=>page.locator('#board').evaluate(c=>c.toDataURL());
+  await choose('startGame');await save();await page.waitForSelector('#turn strong');
+  await choose('person:alice');await choose('person:alice:2');
+  const before=await map();
+  await choose('entry:alice:clothes:head');await page.selectOption('[name=item]','woolCap');
+  const preview=await page.getAttribute('.tryOn>img','src');
+  await save();
+  assert.equal(await page.getAttribute('.plinth img','src'),preview);
+  const equipped=await map();assert.notEqual(equipped,before);
+  await choose('book:clothes');await choose('editdef:clothes:woolCap');
+  const icon=await page.getAttribute('.cutPreview img','src');
+  await page.selectOption('[name=cut]','3');
+  assert.notEqual(await page.getAttribute('.cutPreview img','src'),icon);
+  await save();
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage['vtavern:hearth:1']).catalog.clothes.woolCap.cut),3);
+  assert.notEqual(await map(),equipped);
+  console.log('Equipping a hat and editing its cut repaint the active world');
   for(const [width,height] of [[360,720],[844,390],[1240,780]]){
     const p=await browser.newPage({viewport:{width,height},hasTouch:true});
     p.setDefaultTimeout(4800);

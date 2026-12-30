@@ -131,12 +131,13 @@ export function viewport(board,get,tap,placing=()=>false,preview=()=>null){
         ctx.fillStyle='#ffe98433';ctx.fillRect(x,y,z,z);
         ctx.lineWidth=2;ctx.strokeStyle='#ffcf77';ctx.strokeRect(x+1,y+1,z-2,z-2);
       }
-      const sw=Math.round(z*1.2),sh=Math.round(sw*(a.seated?1:1.25));
+      const sprite=character(a.look,a,s.catalog.clothes);
+      const sw=Math.round(z*1.08),sh=Math.round(sw*(a.seated?1.2:sprite.height/sprite.width));
       hits.push({left:x,top:y+z-sh,right:x+z,bottom:y+z,a});
       if(a.lying){
         ctx.save();ctx.translate(x+z/2,y+z*.54);ctx.rotate(Math.PI/2);
-        ctx.drawImage(character(a.look),-z*.43,-z*.55,z*.86,z*1.1);ctx.restore();
-      }else ctx.drawImage(character(a.look),Math.round(x+(z-sw)/2),y+z-sh,sw,sh);
+        ctx.drawImage(sprite,-z*.43,-z*.55,z*.86,z*1.1);ctx.restore();
+      }else ctx.drawImage(sprite,Math.round(x+(z-sw)/2),y+z-sh,sw,sh);
       if(z>=15||player){
         const [dx,dy]=bearings[a.facing||'S'],r=Math.max(3,Math.min(6,z*.14));
         ctx.save();ctx.translate(x+z*(.5+dx*.47),y+z*(.5+dy*.47));ctx.rotate(Math.atan2(dy,dx));

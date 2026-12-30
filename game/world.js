@@ -1,3 +1,4 @@
+import {collection,stockDyes} from './styles.js';
 import {invalidateVision,seesGesture,seesFace} from './vision.js';
 import {clock,direction,identity,mainId} from './scene.js';
 import {initialActions} from './actions.js';
@@ -109,7 +110,7 @@ export const modes = ['Active','Hidden','Resisted'];
 export const slots = {head:'Head',neck:'Neck',hands:'Hands',coat:'Upper outer',body:'Upper inner',vest:'Upper underwear',legs:'Lower outer',lining:'Lower inner',underwear:'Underwear',belt:'Belt',feet:'Feet',ring:'Accessory'};
 export const dimensions = ['Friendship','Trust','Respect','Attraction','Fear','Resentment','Familiarity'];
 export function extraClothes(){
-  return Object.fromEntries([
+  return {...collection(),...Object.fromEntries([
     ['gardenHat','Garden hat','head','#b2975d','A straw brim tied with a faded green ribbon.'],
     ['raincoat','Raincoat','coat','#bc7a40','Amber oilcloth with a deep hood and a wooden toggle.'],
     ['cardigan','Knit cardigan','coat','#778f7b','Soft sage wool, mended at both elbows.'],
@@ -118,7 +119,7 @@ export function extraClothes(){
     ['scarf','Silk scarf','neck','#9885bd','A violet scarf embroidered with swallows.'],
     ['slippers','House slippers','feet','#9f7871','Soft felt with a quiet sole.'],
     ['bracelet','Braided bracelet','ring','#6fbbb1','Two strands of turquoise thread with a silver knot.']
-  ].map(([id,name,slot,color,desc])=>[id,{name,slot,color,desc}]));
+  ].map(([id,name,slot,color,desc])=>[id,{name,slot,color,desc}]))};
 }
 function catalog(){
   const perks={},effects={},clothes={};
@@ -151,7 +152,7 @@ function catalog(){
     ['belt','Leather belt','belt','Brass buckle.'],['charm','Moon pendant','neck','A thin silver chain.'],
     ['cap','Felt hat','head','Wide brim.'],['glove','Gloves','hands','Wool-lined leather.'],
     ['ring','Signet ring','ring','Engraved with a bird.']
-  ]) clothes[id]={name,slot,desc,color:'#d9bd94'};
+  ]) clothes[id]={name,slot,desc,color:stockDyes[id]};
   return {needs:{},dna:{},feelings:{},perks,effects,clothes:{...clothes,...extraClothes()},actions:initialActions()};
 }
 export function person(id,name,x,y,node,look,raw,goal,perks=[],mood='Calm'){
@@ -172,7 +173,18 @@ export function newWorld(world="inn"){
     person('leo','Leo',34,32,2,3,'A spice seller at the market.','Close up shop.',['hot'])
   ];
   const people=Object.fromEntries(cast.map(a=>[a.id,a]));
-  people.p.gear.coat='cloak';people.alice.gear.neck='charm';people.alice.age=26;
+  const outfits={
+    p:{coat:'cloak',belt:'pouch'},
+    alice:{body:'blouse',legs:'skirt',neck:'charm',feet:'laceups',belt:'sash'},
+    katie:{body:'stripe',legs:'culottes',neck:'bow',ring:'bangles',feet:'slippers'},
+    bram:{body:'tunic',belt:'pouch',hands:'cuffs'},
+    john:{coat:'cardigan',neck:'scarf',head:'cap',ring:'ring'},
+    emma:{coat:'jacket',legs:'cargo',hands:'glove',belt:'pouch'},
+    mira:{coat:'raincoat',head:'woolCap',legs:'cargo',hands:'mittens'},
+    leo:{body:'stripe',belt:'sash',head:'gardenHat',feet:'sandals'}
+  };
+  for(const [id,gear] of Object.entries(outfits))Object.assign(people[id].gear,gear);
+  people.alice.age=26;
   Object.assign(people.alice,{
     personality:'Attentive and practical. Offers help through small favors before asking personal questions.',
     mannerisms:'Rolls a loose stem or a scrap of twine between her fingers when thinking.',
