@@ -1216,3 +1216,49 @@ test('both scene formats and new AI actions use numerical bounds',async t=>{
   const draft=await generateDefinition(config,'actions','pass a ball');
   assert.deepEqual([draft.minDistance,draft.maxDistance],[3,14]);
 });
+
+test('infinite effects freeze their timers across turns, AI views, refresh and reload, then can expire',async()=>{
+  const {settings}=await import('../game/director.js');
+  const {s,p,alice}=meadow(2);
+  s.catalog.effects.drunk.infinite=true;
+  addEffect(s,p,'drunk',2);
+  addEffect(s,alice,'drunk',2,false);
+  addEffect(s,p,'happy',2);
+  for(let i=0;i<4;i++)await advance(s);
+  assert.deepEqual(p.effects,[{id:'drunk',left:2,infinite:true}]);
+  assert.deepEqual(alice.effects,[]);
+  assert.equal(range(p,s),5);
+  addEffect(s,p,'drunk',99,false);
+  assert.equal(p.effects[0].left,2);
+  for(const c of [undefined,settings({version:2})]){
+    const view=perception(s,p,false,true,c);
+    assert.equal(view.self.conditions[0].remaining,'infinite');
+    assert.match(view.allowedEffects.find(([id])=>id==='drunk')[1],/Infinite/);
+  }
+  const restored=upgrade(JSON.parse(JSON.stringify(s))),a=restored.people.p;
+  restored.catalog.effects.drunk.infinite=false;
+  await advance(restored);assert.equal(a.effects[0].left,2);
+  a.effects[0].infinite=false;
+  await advance(restored);assert.equal(a.effects[0].left,1);
+  await advance(restored);assert.equal(a.effects.length,0);assert.equal(range(a,restored),6);
+});
+test('resting and washing still clear ordinary effects and preserve manually pinned ones',()=>{
+  for(const infinite of [true,false]){
+    const s=newWorld('blank'),a=s.people.p;
+    paint(s,33,32,'bed');paint(s,34,32,'sink');
+    addEffect(s,a,'tired',2,infinite);addEffect(s,a,'wet',2,infinite);
+    assert.ok(perform(s,a,{action:'use',object:'bed',verb:'rest',x:33,y:32}));
+    assert.ok(perform(s,a,{action:'use',object:'sink',verb:'wash',x:34,y:32}));
+    assert.equal(a.effects.length,infinite?2:0);
+  }
+});
+test('infinite AI status drafts have a valid fallback duration and auto-fill honors the catalog switch',async t=>{
+  const {s,alice}=meadow(2),config={url:'https://example.invalid'};
+  let response={name:'Blessed',desc:'Has a lasting blessing.',infinite:true};
+  t.mock.method(globalThis,'fetch',async()=>Response.json({choices:[{message:{content:JSON.stringify(response)}}]}));
+  const def=await generateDefinition(config,'effects','a blessing without a timer');
+  assert.equal(def.infinite,true);assert.equal(def.duration,4);
+  s.catalog.effects.blessed=def;response={ids:['blessed']};
+  assert.equal(await fill(config,s,alice,'effects'),1);
+  assert.deepEqual(alice.effects,[{id:'blessed',left:4,infinite:true}]);
+});

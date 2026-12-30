@@ -32,7 +32,7 @@ export function interact(s,a,plan){
     s.edits[s.node][key(plan.x,plan.y)]={...t,off:verb==='off'};
   }else if(verb==='rest'||verb==='wash'){
     if(verb==='rest'){a.seated=false;a.lying=true}
-    a.effects=a.effects.filter(e=>e.id!==(verb==='rest'?'tired':'wet'));
+    a.effects=a.effects.filter(e=>e.infinite||e.id!==(verb==='rest'?'tired':'wet'));
     a.mood=verb==='rest'?'Rested':'Refreshed';
   }else if(verb==='drink')a.mood='Refreshed';
   else if(verb==='read')a.mood='Absorbed';

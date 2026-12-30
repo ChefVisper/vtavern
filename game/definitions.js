@@ -5,7 +5,7 @@ import {slots} from './world.js';
 const descriptions={
   actions:'A self or shared action. Set self true for a solo activity. Include duration (instant or continuous), minDistance and maxDistance for shared actions (inclusive whole tiles, minDistance >= 0, maxDistance >= 1 and >= minDistance), and aliases as a comma-separated string of short English or Turkish triggers.',
   perks:'A personality or physical trait. Include "body" (boolean) and "levels" (an empty array or exactly five distinct English strings in increasing strength, I–V). Use five only when intensity is meaningful.',
-  effects:'A temporary status effect. Include "duration" as an integer from 1 to 9999 in game turns.',
+  effects:'A status effect. Include "duration" as an integer from 1 to 9999 in game turns. Set "infinite" to true only if the user asks for a lasting effect with no expiry. duration then sets the timer if switched back.',
   clothes:'A single clothing item. Include "slot" using one exact key from the supplied slots.'
 };
 function clean(v,n){
@@ -23,6 +23,10 @@ export async function generateDefinition(config,kind,brief,signal){
     if(!Array.isArray(levels)||![0,5].includes(levels.length))throw Error('A leveled perk needs five tiers. Try again.');
     item.body=v.body===true;item.levels=levels.map(t=>clean(t,180));
   }else if(kind==='effects'){
+    if(v.infinite===true){
+      item.infinite=true;
+      v.duration??=4;
+    }
     if(!Number.isInteger(v.duration)||v.duration<1||v.duration>9999)throw Error('Invalid effect duration. Try again.');
     item.duration=v.duration;
   }else{

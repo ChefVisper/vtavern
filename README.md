@@ -1,4 +1,4 @@
-# vTavern 0.11.0
+# vTavern 0.11.1
 
 [Versioned roadmap and implementation notes in Turkish](TODO.md)
 
@@ -139,11 +139,17 @@ Response and token budgets still apply. Set Background / turn to at least 1. If 
 - Open the notebook for **Author’s note**, **Global memory** and **Clock**. Global memory holds the setting and history for every model-driven character in the current story. Edit **Story** on the main menu to set initial values for future games. Global memory and author notes stay in place through undo.
 - Tap the turn counter to set the day, local time and minutes per completed turn (0 to pause). The scene light changes with time of day. This does not refill AP or expire effects.
 
+## Status effects
+
+Open **Characters → Overview → Status effects** and choose an effect. **Infinite** freezes its remaining turns for that character. The ∞ marker stays visible until you remove the effect or turn the switch off to resume its timer. Rest and washing only clear timed effects. Both AI modes receive the active effect and its duration.
+
+In **Catalog → Status effects**, the same switch sets the default for future applications, including AI suggestions. Existing characters keep their current timers.
+
 ## Wardrobe and character behavior
 
 Open **Characters → Outfit**. The paper doll previews the equipped layers. Select one of the twelve slots to review, equip or remove a piece. Hover or focus a slot for a description on desktop. The book opens Clothing, the lock protects automatic changes and **Fill** matches available pieces to the character description. The 48 starter items provide four cuts per slot. **Catalog → Clothing → Appearance** changes the cut and **Color** changes its dye for everyone wearing the piece. Try on an item before saving. **Equip** updates the world immediately. Existing saves keep their equipped pieces.
 
-The model receives the names, slots and descriptions of its own outfit. It sees only other people's visible layers. A coat covers both tops. Trousers cover lower layers. Base layers become visible when nothing covers them. Use **Visible even under another layer** to expose details. Empty slots use a neutral base layer. The **Visible** and **Covered** indicators follow the same rules. A heard voice alone reveals no clothing or position.
+The model receives the names, slots and descriptions of its own outfit. It sees only other people's visible layers. A coat covers both tops. Trousers cover lower layers. Base layers become visible when nothing covers them. Use **Visible even under another layer** to expose details. Uncovered areas use the character’s plain skin tone on the map and in Outfit. The **Visible** and **Covered** indicators follow the same rules. A heard voice alone reveals no clothing or position.
 
 Each NPC receives its own attitude toward each visible person and identified speaker. Friendship informs warmth, trust informs disclosure, respect informs whose advice carries weight, attraction influences interest, fear influences personal space, resentment influences conflict and familiarity informs shared references. Opposing feelings can coexist. These are cues for the model.
 

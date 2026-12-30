@@ -1,5 +1,12 @@
 # vTavern geliştirme listesi
 
+## v0.11.1 · Mesafe, süresiz etkiler ve duvar dönüşleri
+
+- [x] Duvar köşelerindeki süsü kaldır. Taş dokusunu köşe, T ve dört yönlü birleşimlerde kesintisiz sürdür.
+- [x] Kıyafetsiz alanlarda haritada ve Outfit ekranında karakterin kendi ten rengini kullan.
+- [x] Aksiyonların alt ve üst mesafesini ayrı ayrı ayarla. Eski kayıtları, rotaları ve iki yapay zekâ modunu destekle.
+- [x] Süresiz etkileri hem katalogda hem karakterde açıp kapat. Kalan tur sayısını sakla.
+
 ## v0.11.0 · Piksel çizimler, inşa ve giysiler
 
 - [x] 47 karo çizimini 32 × 32 piksel olarak yenile. Dikey, yatay ve köşe bağlantılarını test et.

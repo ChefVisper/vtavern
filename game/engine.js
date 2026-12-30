@@ -22,12 +22,16 @@ export function range(a,s){
   return has('sleep')?0:has('leg')?1:Math.max(1,maxAP(s)-2*has('tired')-3*has('wound')-has('drunk'));
 }
 export const remaining=(a,s)=>Math.max(0,range(a,s)-(a.spent||0));
-export function addEffect(s,a,id,left){
+// Freeze the remaining count so switching an effect back to timed is reversible.
+// Only new applications inherit the catalog setting.
+export function addEffect(s,a,id,left,infinite=s.catalog.effects[id]?.infinite===true){
   if(!Object.hasOwn(s.catalog.effects,id))return;
   const amount=Math.max(1,Math.min(9999,Math.trunc(Number(left))||s.catalog.effects[id].duration));
   const old=a.effects.find(e=>e.id===id);
-  if(old)old.left=Math.max(old.left,amount);
-  else a.effects.push({id,left:amount});
+  if(old){
+    if(!old.infinite)old.left=Math.max(old.left,amount);
+    if(infinite)old.infinite=true;
+  }else a.effects.push({id,left:amount,...(infinite?{infinite:true}:{})});
 }
 function bond(a,b){
   if(a.locked["bond:"+b.id])return;
@@ -571,7 +575,7 @@ export async function advance(s,input={},model,director,report){
     for(let i=s.log.length-1;i>=0&&s.log[i].id>=batch;i--)s.log[i].batch=batch;
   }
   for(const a of [p,...cast]){
-    a.effects=a.effects.filter(e=>fresh.has(a.id+'|'+e.id)||--e.left>0);
+    a.effects=a.effects.filter(e=>e.infinite||fresh.has(a.id+'|'+e.id)||--e.left>0);
     if(check&&!a.locked.effects&&a.plan&&!a.effects.some(e=>e.id==='tired'))addEffect(s,a,'tired');
   }
   reconcile(s);

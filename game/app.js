@@ -1128,7 +1128,7 @@ function profile(id,tab=0){
       const def=c[key][e.id],tier=def.levels?.length?' '+tiers[e.tier-1]:'';
       const text=def.name+tier;
       return '<button class="chip" style="--tone:'+def.color+'" title="'+esc(def.desc)+'" data-do="entry:'+id+':'+key+':'+e.id+'">'+esc(text)+
-        '<small>'+esc(e.mode||e.left+' turns')+'</small></button>';
+        '<small>'+esc(e.mode||effectTime(e,e.left))+'</small></button>';
     }).join('');
     return heading(key,body?'Physical traits':catalogs[key],btn('entry:'+id+':'+key+':'+(body?'physical':'add'),icon('Plus',16),'','Add'))+
       row(chips||'<small>None yet</small>');
@@ -1264,6 +1264,30 @@ async function autoFill(id,section){
   }catch(err){marker.textContent=errorMessage(err)}
   finally{delete marker.dataset.loading;panel.removeEventListener('close',stop)}
 }
+const effectTime=(effect,n)=>effect.infinite?'∞ Infinite':n+(n===1?' turn':' turns');
+function effectFields(defaults){
+  const label=defaults?'Default turns':'Remaining turns',name=defaults?'duration':'left';
+  const help=defaults?'New applications last until manually removed. Existing effects keep their own timers.':
+    'Keep this effect until you remove it. Switch off to resume the timer.';
+  return '<label class="scopeControl"><span><strong>Infinite</strong><small>'+help+
+    '</small></span><input name="infinite" role="switch" type="checkbox" aria-label="Infinite"></label>'+
+    row('<label>'+label+'<input type="number" name="'+name+'" min="1" max="9999" step="1" inputmode="numeric" required></label>');
+}
+function setEffectTime(effect){
+  const toggle=$('[name=infinite]'),turns=$('#panel [name=left],#panel [name=duration]');
+  turns.value=effect.left??effect.duration??4;
+  toggle.checked=!!effect.infinite;
+  toggle.onchange=()=>{turns.disabled=toggle.checked};
+  toggle.onchange();
+}
+function readEffectTime(){
+  const turns=$('#panel [name=left],#panel [name=duration]');
+  // Disabled inputs are absent from FormData. Keep the dormant timer on save.
+  const n=turns.valueAsNumber;
+  if(Number.isInteger(n)&&n>=1&&n<=9999)return n;
+  if(turns.disabled)return 4;
+  throw Error('Duration must be 1–9999 turns.');
+}
 function editEntry(id,kind,which){
   const a=state.people[id],defs=state.catalog[kind],gear=kind==='clothes',perk=kind==='perks';
   const current=gear?a.gear[which]:a[kind].find(e=>e.id===which)?.id;
@@ -1276,7 +1300,7 @@ function editEntry(id,kind,which){
   form(gear?slots[which]:catalogs[kind],'Pencil',row(select('Item','item',pairs,current))+'<div id="hint"></div>'+
     (perk?row(select('Mode','mode',modes.map(m=>[m,m]),old?.mode)+select('Tier','tier',tiers.map((t,i)=>[i+1,t]),old?.tier))+
       sub('Active means accepted. Hidden means unconscious. Resisted means consciously opposed.'):
-      gear?row(check('Visible even under another layer (*)','exposed',!!current&&a.exposed?.[which]===current)):row(field('Remaining turns','left',old?.left||1,'number')))+
+      gear?row(check('Visible even under another layer (*)','exposed',!!current&&a.exposed?.[which]===current)):effectFields(false))+
     (current?row(btn('remove:'+id+':'+kind+':'+which,'Remove','danger')):''),d=>{
       if(gear){
         a.gear[which]=d.item;a.exposed??={};
@@ -1286,8 +1310,9 @@ function editEntry(id,kind,which){
         const val={id:d.item,mode:d.mode,tier:defs[d.item].levels.length?+d.tier:1};
         if(old)Object.assign(old,val);else a.perks.push(val);
       }else{
-        if(+d.left<1||+d.left>9999)throw Error('Duration must be 1–9999 turns.');
-        if(old)old.left=+d.left;else addEffect(state,a,d.item,+d.left);
+        const left=readEffectTime();
+        if(old)Object.assign(old,{left,infinite:!!d.infinite});
+        else addEffect(state,a,d.item,left,!!d.infinite);
       }
       commit();profile(id,body||gear?2:0);
     },gear?'Equip':'Save');
@@ -1305,7 +1330,7 @@ function editEntry(id,kind,which){
     }
     if(tier)tier.parentElement.hidden=!def.levels.length;
     $('#hint').textContent=def.desc+(tier&&def.levels.length?'\n'+def.levels[tier.value-1]:'');
-    if(!old&&kind==='effects')$('[name=left]').value=def.duration;
+    if(kind==='effects')setEffectTime(old||def);
   };
   if(gear)$('[name=exposed]').onchange=item.onchange;
   if(tier)tier.onchange=item.onchange;
@@ -1405,7 +1430,7 @@ function catalog(kind='perks'){
     }
     $('#results').innerHTML=matches.map(([id,o])=>btn('editdef:'+kind+':'+id,
       (o.slot?'<img class="catalogSprite" alt="" src="'+itemSprite(o.slot,id,o)+'">':'')+
-      '<div class="grow"><strong style="color:'+esc(o.color)+'">'+esc(o.name)+(o.levels?.length?' · I–V':'')+(o.slot?' · '+slots[o.slot]:'')+(o.duration?' · '+o.duration+' turns':'')+scopeTag(o)+'</strong><small>'+esc(o.desc)+'</small></div>'+icon('Pencil',15))).join('')||sub('No matches.');
+      '<div class="grow"><strong style="color:'+esc(o.color)+'">'+esc(o.name)+(o.levels?.length?' · I–V':'')+(o.slot?' · '+slots[o.slot]:'')+(kind==='effects'?' · '+effectTime(o,o.duration):'')+scopeTag(o)+'</strong><small>'+esc(o.desc)+'</small></div>'+icon('Pencil',15))).join('')||sub('No matches.');
   };search.oninput();
 }
 function definitionIdea(kind,brief=''){
@@ -1450,7 +1475,7 @@ function editDefinition(kind,id,draft,brief,source){
       kind==='actions'?row(select('Duration','duration',Object.entries(durations),o.duration))+row(check('Self · no partner','self',o.self))+
         distanceFields(o)+row(field('Chat triggers · comma separated','aliases',o.aliases,'text',240))+
         (!editing&&!id?row(check('Also add to future games in this world','future',false)):''):
-      kind==='effects'?row(field('Default turns','duration',o.duration,'number')):
+      kind==='effects'?effectFields(true):
       row(select('Clothing slot','slot',Object.entries(slots),o.slot)+select('Appearance','cut',[],0))+
         '<div class="cutPreview"><img alt="Clothing sprite"><small>Changes the sprite in Outfit and on the map.</small></div>'),d=>{
       const key=id||crypto.randomUUID();
@@ -1473,8 +1498,8 @@ function editDefinition(kind,id,draft,brief,source){
         state.discoveries=staging.discoveries;
         commit();return catalog(kind);
       }else if(kind==='effects'){
-        def.duration=+d.duration;
-        if(!Number.isInteger(def.duration)||def.duration<1||def.duration>9999)throw Error('Duration must be 1–9999 turns.');
+        def.duration=readEffectTime();
+        if(d.infinite)def.infinite=true;
       }else{
         if(o.slot&&d.slot!==o.slot&&Object.values(state.people).some(a=>a.gear[o.slot]===id))throw Error('Unequip this item before moving its slot.');
         def.slot=d.slot;def.cut=+d.cut;
@@ -1482,6 +1507,7 @@ function editDefinition(kind,id,draft,brief,source){
       archive.shared.set(state,kind,key,def,!!d.global);
       commit();catalog(kind);
     },draft?'Save to catalog':'Save');
+  if(kind==='effects')setEffectTime(o);
   if(kind==='actions'){
     $('[name=desc]').maxLength=500;
     const solo=$('[name=self]'),limits=$('#distanceFields');

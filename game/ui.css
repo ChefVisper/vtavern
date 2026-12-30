@@ -336,3 +336,6 @@ main:has(#buildbar:not([hidden])) #scene{display:block;grid-area:1/1}
   #buildbar .build-head select{min-width:0}
   #buildStatus{font-size:11px}
 }
+.scopeControl input:before{transition:transform .14s ease}
+@media(prefers-reduced-motion:reduce){.scopeControl input:before{transition:none}}
+#panel input[type=number]:disabled{opacity:.55;cursor:not-allowed}

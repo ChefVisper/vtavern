@@ -31,7 +31,7 @@ function card(s,a,lore=false){
       const def=c.perks[p.id];
       return {trait:def.name,meaning:def.desc,level:def.levels[p.tier-1],mode:p.mode};
     }),
-    conditions:a.effects.map(e=>({meaning:c.effects[e.id].desc,remaining:e.left})),
+    conditions:a.effects.map(e=>({name:c.effects[e.id].name,meaning:c.effects[e.id].desc,remaining:e.infinite?'infinite':e.left})),
     outfit:lore?clothingLore(s,a,true):outfit(s,a,true)};
 }
 function feelings(s,a,id,c){
@@ -101,7 +101,7 @@ export function perception(s,a,asked,check,director){
     notes:short(s.notes,1800),pinned:short(a.pins,2000),recall:c?[]:recall(a).map(f=>({text:factText(s,f),turn:f.turn})),sitting:a.seated,turn:s.turn,movement:remaining(a,s),
     directlyAddressed:direct,nearby,...surroundings(s,a,c),history:c&&!c.on.history?[]:a.memory.slice(c?-32:-12).map(({id,pov,...e})=>({...e,previousPOV:pov&&pov!==mainId(s)?pov:undefined,
       name:s.people[e.from]?identity(s,s.people[e.from]):e.name,text:short(eventText(s,{...e,pov}),1300)})),
-    allowedEffects:check&&!a.locked.effects?Object.entries(s.catalog.effects).map(([id,v])=>[id,v.desc]):[]};
+    allowedEffects:check&&!a.locked.effects?Object.entries(s.catalog.effects).map(([id,v])=>[id,(v.infinite?'Infinite until manually removed. ':'')+v.desc]):[]};
   if(!c||c.on.activity)view.activeActions=activityList(s,a);
   if(s.options.allowControl&&nearby.some(b=>b.id===s.controlled))view.playerResponse=s.controlled;
   if(s.options.rp){
