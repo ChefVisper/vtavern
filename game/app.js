@@ -23,11 +23,12 @@ import {parameters,replyStyles,optionsFrom,prepare,sceneTemplate} from './genera
 import {zones,enclosure,putTag,removeTag,zoneAt} from './rooms.js';
 import {objectActions} from './objects.js';
 import {Timeline} from './history.js';
+import {blueprint,construct,footprints} from './build.js';
 import {categories} from './house.js';
 import {visionSettings,sees} from './vision.js';
 import {profile as modelProfile,efforts} from './model-settings.js';
 import {providers,modelMetadata,listModels,configured,errorMessage} from './providers.js';
-import {playerOf,newWorld,nodes,locationName,distance,local,objects,occupant,tile,SIZE,paint,person,tiers,modes,slots,dimensions,relation} from './world.js';
+import {playerOf,newWorld,nodes,locationName,distance,local,objects,occupant,tile,SIZE,person,tiers,modes,slots,dimensions,relation} from './world.js';
 import {advance,act,teleport,control,removeActor,maxAP,remaining,range,travel,addEffect,walkable,pathTo,fold} from './engine.js';
 import {viewport} from './view.js';
 import {icon} from './icons.js';
@@ -83,7 +84,8 @@ const sub=html=>'<p>'+html+'</p>';
 const list=html=>'<div class="list">'+html+'</div>';
 for(const i of document.querySelectorAll('[data-icon]'))i.outerHTML=icon(i.dataset.icon,19);
 for(const b of document.querySelectorAll('button')){const label=b.title||b.textContent.trim();if(label)b.setAttribute('aria-label',label)}
-const view=viewport($('#board'),()=>state,tap,()=>!!placing);
+let shape='one',rotation=0,pin=null;
+const view=viewport($('#board'),()=>state,tap,()=>!!placing,buildPreview);
 function toast(text){
   const box=$('#toast');box.style.translate='';box.hidden=false;box.textContent=text;clearTimeout(toastId);
   toastId=setTimeout(()=>box.hidden=true,3000);
@@ -207,7 +209,7 @@ function render(){
 function commit(kind,input){save(kind,input);render()}
 function restore(i){
   if(busy||!historyLog.frames[i])return;
-  const old=state;
+  const old=state;pin=null;
   traces.length=0;
   cancelPlacement();state=historyLog.jump(state,i);
   if(state.controlled!==old.controlled){writer.value='';draft();target.value='';view.center()}
@@ -279,7 +281,7 @@ async function turn(input={},retry=false){
   }
   finally{busy=false;render()}
 }
-function tap(q){
+function tap(q,touch=false){
   if(busy)return;
   const {x,y}=q,t=tile(state,x,y),a=occupant(state,x,y),p=player();
   if(!t)return toast('Open the mini map to travel.');
@@ -287,8 +289,8 @@ function tap(q){
   if(placing)return positionAt(x,y);
   if(building){
     if(tagging)return labelRoom(x,y);
-    if(!paint(state,x,y,brush))return toast('This tile is occupied.');
-    commit('build');return;
+    if(touch&&(!pin||pin.x!==x||pin.y!==y)){pin=q;view.draw();return}
+    return placeBrush(q);
   }
   if(a&&visibleToUser(state,a))return profile(a.id);
   if(editing)return toast('Use Build to place objects or Characters to set starting positions.');
@@ -317,9 +319,38 @@ function labelRoom(x,y){
     });
   $('[name=description]').maxLength=500;
 }
+function buildPreview(hover){
+  if(!building||tagging||!$('#buildStatus'))return null;
+  const q=pin||hover;
+  const plan=q?blueprint(state,q.x,q.y,brush,shape,rotation):null;
+  const status=$('#buildStatus'),button=$('[data-do=applyBuild]');
+  const text=plan?.error||(q?q.x+', '+q.y+' · '+plan.cells.length+' tile'+(plan.cells.length===1?'':'s'):'Tap to preview');
+  if(text!==status.textContent)status.textContent=text;
+  status.classList.toggle('blocked',!!plan?.error);
+  button.hidden=!pin;button.disabled=!!plan?.error;
+  return plan;
+}
+function placeBrush(q){
+  if(!q||!building||tagging)return;
+  const {error}=construct(state,q.x,q.y,brush,shape,rotation);
+  if(error)return toast(error);
+  pin=null;commit('build');
+}
+function brushOptions(){
+  const box=$('#brushOptions');
+  box.hidden=tagging;
+  if(tagging)return;
+  const sizes=footprints(brush);
+  box.innerHTML='<select aria-label="Footprint" name="footprint">'+options(sizes,shape)+'</select>'+
+    btn('rotateBuild',icon('RotateCcw',17),'','Rotate left (R)')+
+    '<small id="buildStatus" role="status"></small>'+btn('applyBuild',icon('Check',16)+(brush==='erase'?' Erase':' Place'),'placeButton');
+  const update=()=>$('[data-do=rotateBuild]').disabled=shape==='one'||shape==='square'||shape==='patch';
+  $('[name=footprint]').onchange=e=>{shape=e.target.value;rotation=0;update();e.target.blur();view.draw()};
+  update();
+}
 let category='Structure';
 function build(active){
-  building=active;if(!active)tagging=false;
+  building=active;pin=null;shape='one';rotation=0;if(!active)tagging=false;
   const bar=$('#buildbar');bar.hidden=!active;
   if(active){
     bar.innerHTML='<div class="build-head">'+select('','category',Object.keys(categories).map(k=>[k,k]),category)+
@@ -327,7 +358,8 @@ function build(active){
       btn('brush:erase',icon('Eraser'),!tagging&&brush==='erase'?'active':'','Erase')+
       btn('undo',icon('Undo2'),'','Undo')+btn('done',icon('Check')+' Done','primary')+
       '</div><div class="build-items">'+Object.entries(categories[category]).map(([id,name])=>btn('brush:'+id,
-        '<img alt="" src="'+texture(id).toDataURL()+'">'+name,!tagging&&brush===id?'active':'')).join('')+'</div>';
+        '<img alt="" src="'+texture(id).toDataURL()+'">'+name,!tagging&&brush===id?'active':'')).join('')+'</div><div id="brushOptions"></div>';
+    brushOptions();
     $('[name=category]').setAttribute('aria-label','Build category');
     $('[name=category]').onchange=e=>{
       tagging=false;category=e.target.value;brush=Object.keys(categories[category])[0];build(true);
@@ -901,9 +933,11 @@ function handle(action){
     case 'build':case 'done':if(livePlay()&&!building)return toast('Switch out of Live to edit the world.');
       main.classList.remove('expanded');return build(!building);
     case 'undo':if(historyLog.current.kind==='build')restore(historyLog.at-1);return;
-    case 'brush':tagging=false;brush=id;
+    case 'rotateBuild':rotation=(rotation+1)%4;return view.draw();
+    case 'applyBuild':return placeBrush(pin);
+    case 'brush':tagging=false;brush=id;pin=null;shape='one';rotation=0;
       for(const el of document.querySelectorAll('#buildbar button'))el.classList.toggle('active',el.dataset.do===action);
-      return;
+      brushOptions();return view.draw();
     case 'ongoing':return ongoing();
     case 'stopOne':{
       const pair=sessions(state,player())[+id];
@@ -1030,10 +1064,13 @@ window.onkeydown=e=>{
     }
   }
   if(panel.open||e.ctrlKey||e.altKey||e.metaKey||/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;
+  if(e.key==='Escape'&&building&&pin){pin=null;view.draw();return}
   if(e.key==='Escape'){cancelPlacement();if(building)build(false);$('main').className='';return}
   if(busy||e.repeat||placing)return;
   if(e.key===' '){e.preventDefault();return turn()}
   if(e.key==='b')return handle('build');
+  if(building&&e.key.toLowerCase()==='r'&&!tagging)return handle('rotateBuild');
+  if(building&&e.key==='Enter'&&pin&&e.target.tagName!=='BUTTON')return placeBrush(pin);
   if(building||editing)return;
   const q={q:[-1,-1],e:[1,-1],z:[-1,1],c:[1,1],w:[0,-1],a:[-1,0],s:[0,1],d:[1,0],ArrowUp:[0,-1],ArrowLeft:[-1,0],ArrowDown:[0,1],ArrowRight:[1,0]}[e.key];
   if(q){

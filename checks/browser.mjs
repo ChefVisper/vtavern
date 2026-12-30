@@ -72,7 +72,14 @@ await import('../server.mjs');
  await click('travel');await click('go:1');await click('book');await click('editdef:perks');
  await fill('name','Test');await fill('desc','Açıklama');await submit();await p.fill('#search','Test');assert.equal(await p.locator('#results button').count(),1);await click('close');
  await click('build');await click('brush:wall');let canvas=await p.locator('#board').boundingBox();
- await p.touchscreen.tap(canvas.x+canvas.width/2-52,canvas.y+canvas.height*.22);assert(Object.keys((await load()).edits[1]).length>0);
+ const beforeWall=Object.keys((await load()).edits[1]).length;
+ // Pan-independent center row, avoiding the player and existing furniture.
+ for(const offset of [62,-52,86,-86]){
+   await p.touchscreen.tap(canvas.x+canvas.width/2+offset,canvas.y+canvas.height*.45);
+   if(await p.isEnabled('[data-do=applyBuild]'))break;
+ }
+ assert.equal(Object.keys((await load()).edits[1]).length,beforeWall);
+ await click('applyBuild');assert.equal(Object.keys((await load()).edits[1]).length,beforeWall+1);
  await click('undo');await p.selectOption('[name=category]','Kitchen');await click('brush:oven');await click('done');
  await click('notes');await fill('notes','At sundown');await fill('direction','Cue for one round');
  await p.selectOption('[name=pace]','brisk');await click('noteTab:memory');await fill('worldContext','Sunset festival');
@@ -254,7 +261,7 @@ await import('../server.mjs');
  assert.equal(await p.locator('.slot').count(),0);
  await click('design:build');await click('brush:wall');
  const map=await p.locator('#board').boundingBox();
- await p.touchscreen.tap(map.x+map.width/2-75,map.y+map.height*.42);
+ await p.touchscreen.tap(map.x+map.width/2-75,map.y+map.height*.42);await click('applyBuild');
  const design=()=>p.evaluate(()=>JSON.parse(localStorage['vtavern:design:'+localStorage['vtavern:world']]));
  assert.equal(Object.keys((await design()).edits[0]).length,1);
  await p.click('#designDock [data-do=back]');assert.equal(Object.keys((await design()).edits[0]).length,0);

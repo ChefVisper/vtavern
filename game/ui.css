@@ -305,3 +305,34 @@ label.defaultGlobal{margin-left:auto;min-width:max-content;flex:none;display:fle
 .delta div{display:flex;gap:5px;flex-wrap:wrap}
 .delta span{background:#22272b;border-radius:5px;font-size:13px;padding:5px 7px}
 .gain{color:#91e2bd}.loss{color:#ffad9d}
+
+/* Build gets the full board so the preview stays above the tool palette. */
+main:has(#buildbar:not([hidden])){grid-template-columns:1fr;grid-template-rows:1fr}
+main:has(#buildbar:not([hidden])) :is(#turnbar,#journal,[data-do=focus]){display:none}
+main:has(#buildbar:not([hidden])) #scene{display:block;grid-area:1/1}
+#buildbar{bottom:62px;flex-direction:column;gap:7px;padding:9px;max-width:730px;background:#171c20f7;border-radius:15px;box-shadow:0 10px 36px #080a1170}
+#buildbar .build-items button{min-width:68px;background:#252c30;border:1px solid #ffffff08;border-radius:9px;font-size:11px}
+#buildbar .build-items button.active,#buildbar .active{background:#253e37;color:#aaf6ca;box-shadow:inset 0 0 0 1px #66bc98}
+#buildbar img{width:32px;height:32px}
+#buildbar select{background:#262e33;border-color:#42494d;border-radius:8px}
+#buildbar .build-head{display:flex;min-width:0}
+#buildbar .build-head select{width:100%;min-width:0}
+#brushOptions{display:flex;gap:6px;align-items:center}
+#brushOptions select{width:88px;font-size:13px;padding:5px}
+#buildStatus{flex:1;min-width:0;color:#a8e2c0;font-variant-numeric:tabular-nums;line-height:1.15}
+#buildStatus.blocked{color:#ff9e90}
+#buildbar .placeButton{background:#8be1b0;color:#142a26;font-weight:700}
+@media(max-width:780px){
+  #buildbar{bottom:42px;left:5px;right:5px;padding:6px;gap:4px}
+  #buildbar .build-head button{min-width:29px;font-size:11px;padding:4px}
+  #buildbar .build-head select{font-size:12px}
+  #brushOptions select{width:74px}
+  #buildStatus{font-size:11px}
+}
+@media(max-height:570px) and (orientation:landscape){
+  #buildbar{bottom:4px;display:grid;grid-template-columns: minmax(270px,42%) minmax(0,1fr);padding:5px;gap:3px 8px}
+  #buildbar .build-items{grid-column:2;grid-row:1/3}
+  #buildbar .build-head button,#buildbar .build-head select{font-size:11px;padding:4px;min-width:24px}
+  #buildbar .build-head select{min-width:0}
+  #buildStatus{font-size:11px}
+}

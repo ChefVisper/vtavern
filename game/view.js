@@ -5,7 +5,7 @@ import {hearingMap} from './hearing.js';
 import {zones} from './rooms.js';
 import {drawTerrain,character,colors,mini} from './art.js';
 import {local,SIZE,nodes,playerOf} from './world.js';
-export function viewport(board,get,tap,placing=()=>false){
+export function viewport(board,get,tap,placing=()=>false,preview=()=>null){
   const ctx=board.getContext('2d',{alpha:false}), small=document.querySelector('#mini canvas');
   const miniCtx=small.getContext('2d');
   let hits=[];
@@ -40,13 +40,15 @@ export function viewport(board,get,tap,placing=()=>false){
     cx=Math.max(0,Math.min(SIZE,cx));cy=Math.max(0,Math.min(SIZE,cy));
     left=Math.round(w/2-cx*z);top=Math.round(h/2-cy*z);
     ctx.fillStyle='#141519';ctx.fillRect(0,0,w,h);
+    const draft=building?preview(hover):null;
+    const lookup=draft&&!draft.error?draft.lookup:undefined;
     const lights=[],sight=live(s)?sightField(s,playerOf(s)):null;
     for(let ix=Math.floor(-left/z);ix<(w-left)/z;ix++){
       const shift=Math.floor(ix/SIZE),n=s.node+shift;
       if(shift&&(sight||!s.options.neighbors||Math.abs(shift)>1||!nodes(s)[n]))continue;
       for(let y=Math.max(0,Math.floor(-top/z));y<Math.min(SIZE,(h-top)/z);y++){
         if(sight&&!sight[y*SIZE+ix])continue;
-        drawTerrain(ctx,s,ix-shift*SIZE,y,n,left+ix*z,top+y*z,z,lights);
+        drawTerrain(ctx,s,ix-shift*SIZE,y,n,left+ix*z,top+y*z,z,lights,lookup);
       }
     }
     const light=clock(s).period;
@@ -96,24 +98,31 @@ export function viewport(board,get,tap,placing=()=>false){
       ctx.strokeStyle='#faf6c4';ctx.lineWidth=2;
       for(const ear of ears)ctx.strokeRect(left+ear.x*z,top+ear.y*z,z,z);
     }
+    const sorted=local(s).filter(a=>visibleToUser(s,a)).sort((a,b)=>a.y-b.y||a.x-b.x);
     if(building||s.options.roomNames){
       for(const room of zones(s)){
         if(sight&&!sight[Math.round(room.cy)*SIZE+Math.round(room.cx)])continue;
-        const x=left+(room.cx+.5)*z,y=top+(room.cy+.5)*z;
+        const x=left+(room.cx+.5)*z;
+        let y=top+(room.cy+.5)*z;
         const name=room.name.slice(0,25);
         ctx.font='600 12px system-ui';ctx.textAlign='center';
         const width=ctx.measureText(name).width+14;
+        const overlaps=actor=>Math.abs(left+(actor.x+.5)*z-x)<(width+z)/2&&
+          y>=top+actor.y*z-z-28&&y<=top+(actor.y+1)*z+10;
+        if(sorted.some(overlaps)){
+          y+=Math.max(26,z*1.35);
+          if(sorted.some(overlaps))continue;
+        }
         ctx.fillStyle='#10121dd9';ctx.fillRect(x-width/2,y-10,width,21);
         ctx.fillStyle='#ffe7bb';ctx.fillText(name,x,y+5);
       }
     }
-    if(hover){
+    if(hover&&!draft){
       const x=left+hover.x*z,y=top+hover.y*z;
       ctx.fillStyle='#fff4cf29';ctx.fillRect(x,y,z,z);
       ctx.strokeStyle='#ffe5aece';ctx.lineWidth=1;ctx.strokeRect(x+.5,y+.5,z-1,z-1);
     }
     const labels=[];hits=[];
-    const sorted=local(s).filter(a=>visibleToUser(s,a)).sort((a,b)=>a.y-b.y||a.x-b.x);
     for(const a of sorted){
       const x=left+a.x*z,y=top+a.y*z,player=a===playerOf(s);
       if(x < -z||x>w+z||y < -z||y>h+z*2)continue;
@@ -155,6 +164,21 @@ export function viewport(board,get,tap,placing=()=>false){
       }
       ctx.fillStyle=player?'#2b1d15':'#fff4e5';ctx.textAlign='center';ctx.fillText(name,x,by+font+1);
     }
+    if(draft){
+      const color=draft.error?'#ff6967':'#63ffad';
+      ctx.save();
+      for(const q of draft.cells){
+        const x=left+q.x*z,y=top+q.y*z;
+        ctx.fillStyle=color+'52';ctx.fillRect(x,y,z,z);
+        ctx.strokeStyle='#112324a6';ctx.lineWidth=3;ctx.strokeRect(x+1.5,y+1.5,z-3,z-3);
+        ctx.strokeStyle=color;ctx.lineWidth=2;ctx.strokeRect(x+1,y+1,z-2,z-2);
+        if(draft.error){
+          ctx.beginPath();ctx.moveTo(x+z*.28,y+z*.28);ctx.lineTo(x+z*.72,y+z*.72);
+          ctx.moveTo(x+z*.72,y+z*.28);ctx.lineTo(x+z*.28,y+z*.72);ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
     document.querySelector('output').textContent=Math.round(100*zoom)+'%';
   }
   function lazy(){if(!ticket)ticket=requestAnimationFrame(()=>{ticket=null;draw()})}
@@ -164,7 +188,10 @@ export function viewport(board,get,tap,placing=()=>false){
     drag={x:e.clientX,y:e.clientY,cx,cy,id:e.pointerId,moved:false};
   };
   board.onpointermove=e=>{
-    if(!drag){if(e.pointerType==='mouse'){hover=cell(e);lazy()}return}
+    if(!drag){if(e.pointerType==='mouse'){
+      const q=cell(e);
+      if(q.x!==hover?.x||q.y!==hover?.y){hover=q;lazy()}
+    }return}
     if(drag.id!==e.pointerId)return;
     const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
     if(Math.hypot(dx,dy)>5)drag.moved=true;
@@ -177,9 +204,9 @@ export function viewport(board,get,tap,placing=()=>false){
     if(!drag.moved){
       const rect=board.getBoundingClientRect(), x=e.clientX-rect.left,y=e.clientY-rect.top;
       const hit=!building&&!placing()&&hits.findLast(b=>x>=b.left&&x<=b.right&&y>=b.top&&y<=b.bottom);
-      tap(hit?{x:hit.a.x,y:hit.a.y}:cell(e));
+      tap(hit?{x:hit.a.x,y:hit.a.y}:cell(e),e.pointerType!=='mouse');
     }
-    drag=null;hover=null;lazy();
+    drag=null;hover=building&&e.pointerType==='mouse'?cell(e):null;lazy();
   };
   board.onwheel=e=>{e.preventDefault();scale(e.deltaY<0?1.25:.8)};
   new ResizeObserver(lazy).observe(board);

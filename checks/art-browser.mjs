@@ -36,6 +36,38 @@ try{
     return Object.keys(objects).length;
   });
   console.log(count,'tile sprites and 160 joint configurations passed');
+  for(const [width,height] of [[360,720],[844,390],[1240,780]]){
+    const p=await browser.newPage({viewport:{width,height},hasTouch:true});
+    p.setDefaultTimeout(4800);
+    p.on('pageerror',e=>errors.push(e.message));
+    const click=key=>p.click('[data-do="'+key+'"]');
+    await p.goto('http://127.0.0.1:'+process.env.PORT);
+    await click('newWorld');await p.fill('[name=title]','Building test');
+    await p.click('#panel button[type=submit]');await click('design:build');
+    await p.selectOption('[name=category]','Furniture');await click('brush:sofa');
+    await p.selectOption('[name=footprint]','corner');
+    const board=await p.locator('#board').boundingBox();
+    const tap=(dx,dy)=>p.touchscreen.tap(board.x+board.width/2+dx,board.y+board.height/2+dy);
+    const data=()=>p.evaluate(()=>JSON.parse(localStorage['vtavern:design:'+localStorage['vtavern:world']]).edits[0]);
+    await tap(0,0);
+    assert.match(await p.textContent('#buildStatus'),/Character/);
+    assert.ok(await p.isDisabled('[data-do=applyBuild]'));
+    await tap(-60,-22);
+    assert.equal(Object.keys(await data()).length,0);
+    await click('rotateBuild');await click('applyBuild');
+    const parts=Object.keys(await data()).map(Number);
+    assert.equal(parts.length,4);assert.equal(Math.max(...parts)-Math.min(...parts),129);
+    await click('undo');assert.equal(Object.keys(await data()).length,0);
+    await p.click('#designDock [data-do=forward]');await click('brush:erase');
+    await tap(-60,-22);assert.match(await p.textContent('#buildStatus'),/4 tiles/);
+    await tap(-60,-22);assert.ok(Object.values(await data()).every(t=>!t.obj&&!t.parts));
+    await click('undo');assert.equal(Object.values(await data()).filter(t=>t.obj==='sofa').length,4);
+    assert.ok(await p.evaluate(()=>['.build-head','#brushOptions','#buildbar'].every(sel=>{
+      const el=document.querySelector(sel);return el.scrollWidth<=el.clientWidth+1;
+    })));
+    console.log('Placement and undo passed at',width);
+    await p.close();
+  }
   assert.deepEqual(errors,[]);
   await browser.close();process.exit(0);
 }catch(e){console.error(e);await browser.close();process.exit(1)}

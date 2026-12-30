@@ -93,11 +93,15 @@ export function tile(s,x,y,n=s.node){
     Array.from({length:SIZE*SIZE},()=>({terrain:'grass',obj:''})):generate(n,s.world==='home'));
   return s.edits[n][key(x,y)]||bases.get(id)[key(x,y)];
 }
+export function applyTiles(s,changes){
+  invalidateRooms(s);invalidateSound(s);invalidateVision(s);
+  for(const [k,t] of changes)s.edits[s.node][k]=t;
+}
 export function paint(s,x,y,type){
   const t=tile(s,x,y);
   if(!t||occupant(s,x,y)||!(type==='erase'||Object.hasOwn(objects,type)))return false;
-  invalidateRooms(s);invalidateSound(s);invalidateVision(s);
-  s.edits[s.node][key(x,y)] = floors.includes(type)?{...t,terrain:type}:{terrain:t.terrain,obj:type==='erase'?'':type};
+  const next=floors.includes(type)?{...t,terrain:type}:{terrain:t.terrain,obj:type==='erase'?'':type};
+  applyTiles(s,[[key(x,y),next]]);
   return true;
 }
 export const tiers = ['I','II','III','IV','V'];
