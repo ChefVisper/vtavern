@@ -31,6 +31,12 @@ try{
         }
       }
     }
+    // A junction must retain exactly the same masonry in the center.
+    for(let seed=0;seed<6;seed++){
+      const core=m=>texture('wall',seed,m).getContext('2d').getImageData(5,6,22,16).data;
+      const plain=core(0);
+      for(let m=1;m<16;m++)verify(core(m).every((v,i)=>v===plain[i]),'wall cap '+m);
+    }
     ['open','door','window','lamp'].forEach((kind,i)=>paint(s,6+dirs[i][0],6+dirs[i][1],kind));
     verify(neighbors(s,6,6,0,'wall')===15,'door and lamp joints');
     return Object.keys(objects).length;
@@ -42,6 +48,10 @@ try{
     const s=newWorld(),a=s.people.alice,defs=s.catalog.clothes;
     const check=(ok,msg)=>{if(!ok)throw Error(msg)};
     const sprite=()=>character(a.look,a,defs);
+    a.gear={};
+    const plain=sprite().getContext('2d');
+    const pixel=(x,y)=>plain.getImageData(x,y,1,1).data.join();
+    for(const y of [26,31,33,35])check(pixel(14,y)===pixel(16,16),'base skin '+y);
     for(const slot in slots){
       const images=new Set(),icons=new Set();
       for(const [id,def] of Object.entries(defs)){

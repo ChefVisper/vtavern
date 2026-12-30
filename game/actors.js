@@ -200,9 +200,9 @@ export function character(index,a,defs){
   const tag=index+JSON.stringify(kit);
   if(sprites.has(tag))return sprites.get(tag);
   const p=surface(32,46),{r,box}=p,[,,,skin,cheek]=palettes[index];
-  // Neutral underlayer for empty slots, with separate hands and feet.
+  // Uncovered areas use a single flat skin tone. Garments add their own edges.
   for(const x of [9,16]){box(x,33,7,12,skin);r(x,43,7,2,cheek)}
-  box(9,31,14,6,'#675166');box(8,22,16,12,'#d2b49c');
+  r(8,22,16,12,ink);r(9,23,14,14,skin);r(9,34,1,3,ink);r(22,34,1,3,ink);
   for(const x of [4,22]){box(x,24,6,12,skin);r(x+1,33,4,2,cheek)}
   for(const slot of layers){
     if(slot==='head')face(p,index);

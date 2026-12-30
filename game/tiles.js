@@ -70,21 +70,28 @@ function flooring(p,n,seed,m){
 }
 function stonework(p,m,seed){
   const {r}=p;
-  panel(p,m,2,2,'#9a7360','#f6c887','#5b3840',6);
-  const l=m&8?0:5,t=m&1?0:6,w=(m&2?32:27)-l,h=(m&4?32:22)-t;
-  r(l,t,w,h,'#765352');
-  for(let y=t;y<t+h;y++){
-    const k=(y+2)%8,row=Math.floor((y+2)/8);
-    for(let x=l;x<l+w;x++){
+  // Extend the wall core only along joined arms. Each inset follows
+  // the same contour around inside corners, T junctions and crossings.
+  function strip(l,t,b,color){
+    const w=32-l*2,h=b-t;
+    r(m&8?0:l,t,w+(m&8?l:0)+(m&2?l:0),h,color);
+    if(m&1)r(l,0,w,t,color);
+    if(m&4)r(l,b,w,32-b,color);
+  }
+  strip(2,2,30,ink);
+  strip(3,3,29,'#693d3c');
+  strip(3,3,26,'#a06443');
+  strip(3,3,24,'#e3a96a');
+  strip(4,5,23,'#623a3a');
+  strip(5,6,22,'#815952');
+  const top=m&1?0:6,bottom=m&4?32:22;
+  for(let y=top;y<bottom;y++){
+    const k=(y+2)%8,row=Math.floor((y+2)/8),arm=y>=6&&y<22;
+    for(let x=arm&&(m&8)?0:5;x<(arm&&(m&2)?32:27);x++){
       const a=(x+8*(row%2))%16;
       if(a&&k)r(x,y,1,1,k===1?'#f0ce9c':k===7?'#9f7465':['#d2a57d','#c69a77','#d1a17e'][(row+Math.floor((x+8*(row%2))/16)+seed)%3]);
     }
   }
-  // Dark walnut beams run right up to each connected edge.
-  if(!(m&1)){r(l,4,w,2,'#6d3837');r(l,5,w,1,'#432939')}
-  if(!(m&4)){r(l,22,w,2,'#53303a');r(l,24,w,1,'#c77a48');r(l,26,w,1,'#955337')}
-  if(!(m&8)){r(3,t,2,h,'#824436');r(4,t,1,h,'#573242')}
-  if(!(m&2)){r(27,t,2,h,'#65363c');r(27,t,1,h,'#ebaa63')}
 }
 export function architecture(p,n,seed,m,off){
   const {r,box,ctx,line}=p;
@@ -112,10 +119,6 @@ export function architecture(p,n,seed,m,off){
     return true;
   }
   stonework(p,m,seed);
-  if(n==='wall'&&(m&5)&&(m&10)){
-    box(8,7,16,18,'#925238');box(9,6,14,14,'#b37747');
-    r(11,9,10,8,'#764035');r(12,9,7,1,'#e89e50');r(14,11,4,4,gold);r(14,11,2,2,cream);
-  }
   if(n==='window'){
     if(vertical){ctx.translate(32,0);ctx.rotate(Math.PI/2)}
     box(3,3,26,23,'#935033');r(5,5,22,18,ink);
