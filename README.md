@@ -1,4 +1,4 @@
-# vTavern 0.10.2
+# vTavern 0.11.0
 
 [Versioned roadmap and implementation notes in Turkish](TODO.md)
 
@@ -125,7 +125,9 @@ Response and token budgets still apply. Set Background / turn to at least 1. If 
 - Select a character or mention their name. Use double quotes for speech. Write gestures and movement directly. Use paired asterisks for emphasis or sound, as in `You tap the door twice. *Knock, knock.* "Alice?"` Recognized sounds use hearing. Other highlighted details follow sight. Only plain actions can issue movement commands. Spoken lines use each speaker’s color.
 - **Run explicit actions typed in Play chat** is enabled by default. Disable it in General to write without triggering local movement. With it enabled, gestures such as “I tilt my head toward Alice” stay in chat. Incomplete routes keep your original line without presenting the attempted action to NPCs as an accomplished fact. Local narration supports direct actions such as **I walk to Alice**, **I sit down** and **I walk to the kitchen**. Freeform gestures and other actions become observed story events. The engine only moves a piece when it recognizes a supported action. Try telling Alice **"There’s something in your hair."**
 - **Characters → Mind** lets you change seven directional relationship values from 0 to 100 with sliders or numbers. Each direction has its own lock. A model can propose a change of at most five points per dimension for its own character toward a perceived person. Hugs and conversations also have local effects.
-- **Build** groups objects by structure, floors, furniture, kitchen, bath, decor and outdoors. Select an item and tap a tile. Use the pin labeled **Label** and tap a tile inside a room with walls and at least one door. Edit its name and activities there. Open doors still mark the boundary. Broken enclosures disable the custom label until repaired. Room names appear in Build, the mini map destination list and optionally on the map.
+- **Build** groups objects by structure, floors, furniture, kitchen, bath, decor and outdoors. Pick a size in **Footprint** and rotate with the arrow or **R**. Green shows a clear footprint. Red indicates a conflict and prevents partial placement. Hover and click with a mouse. On touch screens, tap once to preview and again to place, or press **Place**. Drag to pan.
+- Walls, sofas, benches and other matching pieces join along both axes. Use the eraser on any tile of a newly placed multi-tile furnishing to remove the whole piece. **Undo** restores it in one step. Individual pieces, walls, hedges, rails and floors remain separately editable.
+- Use the pin labeled **Label** and tap a tile inside a room with walls and at least one door. Edit its name and activities there. Open doors still mark the boundary. Broken enclosures disable the custom label until repaired. Room names appear in Build, the mini map destination list and optionally on the map.
 - The notebook icon in **Scene log** opens story notes. Notes are shared with model-driven NPCs in that world. Use **Memory → Pinned facts** for a character’s private context. Each actor keeps up to 32 observations and 96 longer-lived facts. The prompt includes up to 12 recent observations and eight facts ranked by relevance and recency. Pin critical details to keep them in context. Model recall and interpretation can still vary.
 
 ## Character cards, perspective and time
@@ -139,9 +141,9 @@ Response and token budgets still apply. Set Background / turn to at least 1. If 
 
 ## Wardrobe and character behavior
 
-Open **Characters → Outfit**. The paper doll previews the equipped layers. Select one of the twelve slots to review, equip or remove a piece. Hover or focus a slot for a description on desktop. The book opens Clothing, the lock protects automatic changes and **Fill** matches available pieces to the character description. Custom garments use their slot sprite and catalog color. This preview does not change the map sprite.
+Open **Characters → Outfit**. The paper doll previews the equipped layers. Select one of the twelve slots to review, equip or remove a piece. Hover or focus a slot for a description on desktop. The book opens Clothing, the lock protects automatic changes and **Fill** matches available pieces to the character description. The 48 starter items provide four cuts per slot. **Catalog → Clothing → Appearance** changes the cut and **Color** changes its dye for everyone wearing the piece. Try on an item before saving. **Equip** updates the world immediately. Existing saves keep their equipped pieces.
 
-The model receives the names, slots and descriptions of its own outfit. It sees only other people's visible layers. A coat covers both tops. Trousers cover lower layers. Base layers become visible when nothing covers them. Empty slots show a plain skin tone in the outfit preview. The **Visible** and **Covered** indicators follow the same rules. A heard voice alone reveals no clothing or position.
+The model receives the names, slots and descriptions of its own outfit. It sees only other people's visible layers. A coat covers both tops. Trousers cover lower layers. Base layers become visible when nothing covers them. Use **Visible even under another layer** to expose details. Empty slots use a neutral base layer. The **Visible** and **Covered** indicators follow the same rules. A heard voice alone reveals no clothing or position.
 
 Each NPC receives its own attitude toward each visible person and identified speaker. Friendship informs warmth, trust informs disclosure, respect informs whose advice carries weight, attraction influences interest, fear influences personal space, resentment influences conflict and familiarity informs shared references. Opposing feelings can coexist. These are cues for the model.
 
@@ -233,4 +235,4 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-The browser checks use port 5174 by default and accept CHROMIUM_PATH for a local Chromium executable. Provider traffic is mocked in the tests. Game code runs directly from game/. Pixel art is drawn locally. See [Lucide license](game/LICENSE-lucide.txt) and [third-party notices](THIRD_PARTY_NOTICES.txt).
+The browser checks use port 5174 by default and accept CHROMIUM_PATH for a local Chromium executable. Provider traffic is mocked in the tests. Game code runs directly from game/. Pixel art is drawn and cached locally. Every tile and clothing icon is 32 × 32 pixels. Characters share a 32 × 46 sprite between the map and Outfit and occupy one cell. See [Lucide license](game/LICENSE-lucide.txt) and [third-party notices](THIRD_PARTY_NOTICES.txt).

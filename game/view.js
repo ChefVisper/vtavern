@@ -4,12 +4,12 @@ import {bearings,identity,clock} from './scene.js';
 import {hearingMap} from './hearing.js';
 import {zones} from './rooms.js';
 import {drawTerrain,character,colors,mini} from './art.js';
-import {local,SIZE,nodes,playerOf} from './world.js';
+import {local,SIZE,nodes,playerOf,tile,key,inBounds} from './world.js';
 export function viewport(board,get,tap,placing=()=>false,preview=()=>null){
   const ctx=board.getContext('2d',{alpha:false}), small=document.querySelector('#mini canvas');
   const miniCtx=small.getContext('2d');
   let hits=[];
-  let cx=32.5,cy=32.5,zoom=1,z=32,left=0,top=0,drag=null,hover=null,building=false,ticket;
+  let cx=32.5,cy=32.5,zoom=1,z=32,left=0,top=0,drag=null,hover=null,pointer=null,building=false,ticket;
   function center(onPlayer=true){
     const p=playerOf(get());
     if(p.node!==get().node)onPlayer=false;
@@ -39,10 +39,14 @@ export function viewport(board,get,tap,placing=()=>false,preview=()=>null){
     z=Math.max(4,Math.round(zoom*Math.max(Math.min(24,w/16,h/15),Math.min(w/23,h/17))));
     cx=Math.max(0,Math.min(SIZE,cx));cy=Math.max(0,Math.min(SIZE,cy));
     left=Math.round(w/2-cx*z);top=Math.round(h/2-cy*z);
+    // Zooming or re-centering can move another tile beneath a stationary mouse.
+    if(pointer)hover=cell(pointer);
     ctx.fillStyle='#141519';ctx.fillRect(0,0,w,h);
     const draft=building?preview(hover):null;
-    const lookup=draft&&!draft.error?draft.lookup:undefined;
     const lights=[],sight=live(s)?sightField(s,playerOf(s)):null;
+    // Joins and contact shadows must not expose items outside Live vision.
+    const lookup=sight?((world,x,y,node)=>inBounds(x,y)&&sight[key(x,y)]?tile(world,x,y,node):null):
+      draft&&!draft.error?draft.lookup:tile;
     for(let ix=Math.floor(-left/z);ix<(w-left)/z;ix++){
       const shift=Math.floor(ix/SIZE),n=s.node+shift;
       if(shift&&(sight||!s.options.neighbors||Math.abs(shift)>1||!nodes(s)[n]))continue;
@@ -132,7 +136,7 @@ export function viewport(board,get,tap,placing=()=>false,preview=()=>null){
         ctx.lineWidth=2;ctx.strokeStyle='#ffcf77';ctx.strokeRect(x+1,y+1,z-2,z-2);
       }
       const sprite=character(a.look,a,s.catalog.clothes);
-      const sw=Math.round(z*1.08),sh=Math.round(sw*(a.seated?1.2:sprite.height/sprite.width));
+      const sw=Math.round(z*1.08),sh=a.lying?z:Math.round(sw*(a.seated?1.2:sprite.height/sprite.width));
       hits.push({left:x,top:y+z-sh,right:x+z,bottom:y+z,a});
       if(a.lying){
         ctx.save();ctx.translate(x+z/2,y+z*.54);ctx.rotate(Math.PI/2);
@@ -147,23 +151,34 @@ export function viewport(board,get,tap,placing=()=>false,preview=()=>null){
       }
       if(s.options.labels&&z>=17||player)labels.push({x:x+z/2,y:y+z-sh-4,a,player});
     }
-    const placed=[];
+    const bodies=hits.slice(),placed=[];
     for(const {x,y,a,player} of labels){
       const font=z>32?13:11;
       ctx.font='600 '+font+'px system-ui, sans-serif';
       const title=identity(s,a),name=title.length>12?title.slice(0,11)+'…':title;
       const bw=Math.ceil(ctx.measureText(name).width)+13,bh=font+7;
-      const bx=Math.round(x-bw/2);
+      if(x<0||x>w)continue;
+      let bx=Math.max(2,Math.min(w-bw-2,Math.round(x-bw/2)));
       let by=Math.round(y-bh-(player?8:0));
-      while(placed.some(r=>Math.abs(r.y-by)<bh+1&&r.x<bx+bw&&r.right>bx))by-=bh+2;
+      const overlaps=()=>placed.some(r=>Math.abs(r.y-by)<bh+1&&r.x<bx+bw&&r.right>bx)||
+        bodies.some(r=>r.left<bx+bw&&r.right>bx&&r.top<by+bh&&r.bottom>by);
+      while(by>=2&&overlaps())by-=bh+2;
+      const sideways=by<2;
+      if(sideways){
+        // At the top edge a cut-off label can cover the actor's hair.
+        by=Math.max(2,Math.round(y+6));
+        bx=Math.round(x+z/2+4);
+        if(bx+bw>w-2||overlaps())bx=Math.round(x-z/2-bw-4);
+        if(bx<2||overlaps())continue;
+      }
       hits.push({left:bx,top:by,right:bx+bw,bottom:by+bh,a});
       placed.push({x:bx,right:bx+bw,y:by});
       ctx.fillStyle=player?'#f4c37a':'#19171be8';
       ctx.beginPath();ctx.roundRect(bx,by,bw,bh,5);ctx.fill();
-      if(player){
+      if(player&&!sideways){
         ctx.beginPath();ctx.moveTo(x-5,by+bh+2);ctx.lineTo(x+5,by+bh+2);ctx.lineTo(x,by+bh+7);ctx.fill();
       }
-      ctx.fillStyle=player?'#2b1d15':'#fff4e5';ctx.textAlign='center';ctx.fillText(name,x,by+font+1);
+      ctx.fillStyle=player?'#2b1d15':'#fff4e5';ctx.textAlign='center';ctx.fillText(name,bx+bw/2,by+font+1);
     }
     if(draft){
       const color=draft.error?'#ff6967':'#63ffad';
@@ -185,11 +200,13 @@ export function viewport(board,get,tap,placing=()=>false,preview=()=>null){
   function lazy(){if(!ticket)ticket=requestAnimationFrame(()=>{ticket=null;draw()})}
   board.onpointerdown=e=>{
     if(drag||e.button!==0)return;
+    pointer=hover=null;
     board.setPointerCapture(e.pointerId);
     drag={x:e.clientX,y:e.clientY,cx,cy,id:e.pointerId,moved:false};
   };
   board.onpointermove=e=>{
     if(!drag){if(e.pointerType==='mouse'){
+      pointer={clientX:e.clientX,clientY:e.clientY};
       const q=cell(e);
       if(q.x!==hover?.x||q.y!==hover?.y){hover=q;lazy()}
     }return}
@@ -198,8 +215,8 @@ export function viewport(board,get,tap,placing=()=>false,preview=()=>null){
     if(Math.hypot(dx,dy)>5)drag.moved=true;
     if(drag.moved){cx=drag.cx-dx/z;cy=drag.cy-dy/z;hover=null;lazy()}
   };
-  board.onpointerleave=()=>{hover=null;lazy()};
-  board.onpointercancel=()=>drag=null;
+  board.onpointerleave=()=>{pointer=hover=null;lazy()};
+  board.onpointercancel=()=>{pointer=hover=drag=null;lazy()};
   board.onpointerup=e=>{
     if(!drag||drag.id!==e.pointerId)return;
     if(!drag.moved){
@@ -207,7 +224,9 @@ export function viewport(board,get,tap,placing=()=>false,preview=()=>null){
       const hit=!building&&!placing()&&hits.findLast(b=>x>=b.left&&x<=b.right&&y>=b.top&&y<=b.bottom);
       tap(hit?{x:hit.a.x,y:hit.a.y}:cell(e),e.pointerType!=='mouse');
     }
-    drag=null;hover=building&&e.pointerType==='mouse'?cell(e):null;lazy();
+    drag=hover=null;
+    pointer=building&&e.pointerType==='mouse'?{clientX:e.clientX,clientY:e.clientY}:null;
+    lazy();
   };
   board.onwheel=e=>{e.preventDefault();scale(e.deltaY<0?1.25:.8)};
   new ResizeObserver(lazy).observe(board);

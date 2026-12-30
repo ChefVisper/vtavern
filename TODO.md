@@ -1,5 +1,12 @@
 # vTavern geliştirme listesi
 
+## v0.11.0 · Piksel çizimler, inşa ve giysiler
+
+- [x] 47 karo çizimini 32 × 32 piksel olarak yenile. Dikey, yatay ve köşe bağlantılarını test et.
+- [x] Çok kareli mobilyaları ve köşe koltuklarını ekle. Geçerli konumları yeşil, engelleri kırmızı göster. Döndürme, grup silme ve geri almayı fare ve dokunmatik ekranlarda denetle.
+- [x] Harita ve Outfit için aynı 32 × 46 karakter çizimini kullan. 12 bölme için dörder görünüm, renk seçimi ve canlı önizleme ekle.
+- [x] Eski kayıtları ve kullanıcı kıyafetlerini koru. Live görüş alanı dışındaki nesnelerin gölge ve bağlantılarını gizle.
+
 ## v0.10.2 · Odalar, eşikler ve çevre bilgisi
 
 - [x] Willow House haritasındaki 11 bölgeyi, 10 kapıyı ve koridor ile antre arasındaki açık geçişi kontrol et.
@@ -66,7 +73,7 @@ Aşağıdaki sürümler geliştirme hedefleridir. Bazı özelliklerin ilk sürü
 - [ ] **Niyetler.** Uzun vadeli amaç, kısa vadeli hedef, mevcut iş, sıradaki adım ve gizli niyet ayrı tutulsun. Her hedefe öncelik, kaynak ve tamamlanma koşulu ekle. Gizli niyeti yalnızca sahibinin isteğine koy.
 - [ ] **Fikir değiştirme.** Alice mutfağa giderken geri çağrılırsa duyduğu anda kararını yeniden değerlendirsin. Yeni bilgi geldiğinde rotayı ilerletmeden önce devam, duraklat, değiştir veya vazgeç kararını işle.
 
-## v0.11.0 · Anılar ve karaktere özel bilgiler
+## v0.11.x · Anılar ve karaktere özel bilgiler
 
 ### Hafıza
 

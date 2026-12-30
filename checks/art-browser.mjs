@@ -83,6 +83,28 @@ try{
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage['vtavern:hearth:1']).catalog.clothes.woolCap.cut),3);
   assert.notEqual(await map(),equipped);
   console.log('Equipping a hat and editing its cut repaint the active world');
+  await page.evaluate(async()=>{
+    const {viewport}=await import('/game/view.js');
+    const {newWorld,paint}=await import('/game/world.js');
+    const s=newWorld('blank'),a=s.people.p;
+    Object.assign(s.options,{rp:'live',vision:'advanced',visionRadius:2,visionRange:5});
+    a.facing='S';
+    const c=document.createElement('canvas');
+    c.style.cssText='position:fixed;left:-800px;width:600px;height:500px';
+    document.body.append(c);
+    const view=viewport(c,()=>s,()=>{});
+    const draw=()=>{view.reset();return c.toDataURL()};
+    paint(s,a.x+1,a.y-2,'wall');
+    const live=draw();
+    s.options.rp='omniscient';
+    const omniscient=draw();
+    paint(s,a.x+1,a.y-3,'wall');paint(s,a.x-1,a.y-3,'dresser');
+    if(omniscient===draw())throw Error('Visible edits did not repaint');
+    s.options.rp='live';
+    if(live!==draw())throw Error('Hidden wall or object visible from its joins or shadow');
+    c.remove();
+  });
+  console.log('Out-of-sight edits leave the Live map unchanged');
   for(const [width,height] of [[360,720],[844,390],[1240,780]]){
     const p=await browser.newPage({viewport:{width,height},hasTouch:true});
     p.setDefaultTimeout(4800);
@@ -113,6 +135,23 @@ try{
       const el=document.querySelector(sel);return el.scrollWidth<=el.clientWidth+1;
     })));
     console.log('Placement and undo passed at',width);
+    if(width===1240){
+      await click('brush:sofa');
+      await p.selectOption('[name=footprint]','row');
+      const x=board.x+board.width/2+225,y=board.y+board.height/2-46;
+      await p.mouse.move(x,y);
+      await p.waitForFunction(()=>/3 tiles/.test(document.querySelector('#buildStatus').textContent));
+      const previous=await p.textContent('#buildStatus');
+      await p.mouse.wheel(0,-110);
+      await p.waitForFunction(t=>document.querySelector('#buildStatus').textContent!==t,previous);
+      await p.keyboard.press('r');
+      const [u,v]=(await p.textContent('#buildStatus')).split(' · ')[0].split(', ').map(Number);
+      await p.mouse.click(x,y);
+      const edits=await data();
+      assert.deepEqual(edits[v*64+u].parts,[v*64+u,(v-1)*64+u,(v-2)*64+u]);
+      await click('undo');assert.ok(!(await data())[v*64+u]);
+      console.log('Zoom, rotation, mouse preview and placed coordinates agree');
+    }
     await p.close();
   }
   assert.deepEqual(errors,[]);

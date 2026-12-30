@@ -291,7 +291,7 @@ function tap(q,touch=false){
   if(placing)return positionAt(x,y);
   if(building){
     if(tagging)return labelRoom(x,y);
-    if(touch&&(!pin||pin.x!==x||pin.y!==y)){pin=q;view.draw();return}
+    if((touch||pin)&&(!pin||pin.x!==x||pin.y!==y)){pin=q;view.draw();return}
     return placeBrush(q);
   }
   if(a&&visibleToUser(state,a))return profile(a.id);
@@ -935,7 +935,9 @@ function handle(action){
     case 'build':case 'done':if(livePlay()&&!building)return toast('Switch out of Live to edit the world.');
       main.classList.remove('expanded');return build(!building);
     case 'undo':if(historyLog.current.kind==='build')restore(historyLog.at-1);return;
-    case 'rotateBuild':rotation=(rotation+1)%4;return view.draw();
+    case 'rotateBuild':
+      if(!$('[data-do=rotateBuild]')?.disabled)rotation=(rotation+1)%4;
+      return view.draw();
     case 'applyBuild':return placeBrush(pin);
     case 'brush':tagging=false;brush=id;pin=null;shape='one';rotation=0;
       for(const el of document.querySelectorAll('#buildbar button'))el.classList.toggle('active',el.dataset.do===action);
@@ -999,6 +1001,8 @@ function handle(action){
       '<h3>Shared actions</h3>'+sub('Try typing <em>You thumb wrestle with Alice.</em> Use Catalog → Actions to check duration and distance. You move into range automatically. Use End on the activity card or move apart. To interrupt a trip, say “Come back” or “Stop here” within hearing range.')+
       '<h3>Movement</h3>'+sub('Tap a tile or use WASD and Q/E/Z/C for diagonals. A step costs 1 AP. Chat and interactions are free. Only End turn or Space advances time. Continue resumes a longer route after AP refills. Tap a character to swap places or take control.')+
       '<h3>Worlds and turns</h3>'+sub('Use Worlds to switch saves. Pan by dragging. The mini map opens travel and room controls. Tap the clock to adjust time or open turn order. Tap a pencil to edit or delete a message. Space waits a turn. In Build, use Label inside an enclosed room with a door. Try the hearing overlay in Settings. The arrows undo and redo. Regenerate repeats the last AI turn. Ctrl+Up revises your last line. Ctrl+Enter ends the turn.')+
+      '<h3>Build</h3>'+sub('Pick a piece and a footprint. Hover or tap to preview. Green means clear, red marks a conflict. Rotate with the arrow or R. Click to place, or on touch screens tap again or press Place. Erasing a multi-tile piece removes it as a unit. Undo restores it.')+
+      '<h3>Outfit</h3>'+sub('Choose a slot to try on clothes before equipping. Catalog → Clothing lets you change the appearance and dye for everyone wearing that item. Select Visible to show an inner layer.')+
       '<h3>Characters</h3>'+sub('Change feelings in Mind. Lock a relationship to prevent automatic edits. Use Memory to pin lasting facts. The gear fills gaps using an extra AI request. Card sets personality and voice. Pin a main character for second-person narration, or leave it unpinned to follow Control.'));
   }
 }
