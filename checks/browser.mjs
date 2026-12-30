@@ -185,7 +185,10 @@ await import('../server.mjs');
    await p.waitForSelector('[name=name]');
    assert.equal(await p.inputValue('[name=name]'),'Stormwatch');
    assert.equal(Object.keys((await load()).catalog[kind]).length,before);
-   if(kind==='actions')assert.equal(await p.inputValue('[name=range]'),'medium');
+   if(kind==='actions'){
+     assert.equal(await p.inputValue('[name=minDistance]'),'4');
+     assert.equal(await p.inputValue('[name=maxDistance]'),'6');
+   }
    if(kind==='perks')assert.equal(await p.inputValue('[name=l4]'),'E');
    if(kind==='effects')assert.equal(await p.inputValue('[name=duration]'),'7');
    if(kind==='clothes')assert.equal(await p.inputValue('[name=slot]'),'feet');
@@ -275,13 +278,18 @@ await import('../server.mjs');
  await fill('name','Mina');await submit();await click('close');await click('finishDesign');
  await click('design:catalog');await click('book:actions');await click('editdef:actions');
  await fill('name','Whistle');await fill('desc','Whistle a greeting across the field.');
- await p.selectOption('[name=range]','far');await p.selectOption('[name=duration]','instant');
+ assert.equal(await p.locator('[name=range]').count(),0);
+ await fill('minDistance','12');await fill('maxDistance','10');await submit();
+ assert.match(await p.textContent('#panel .error'),/Min distance/);
+ await p.check('[name=self]');assert.ok(await p.isHidden('#distanceFields'));
+ await p.uncheck('[name=self]');assert.equal(await p.inputValue('[name=minDistance]'),'12');
+ await fill('maxDistance','17');await p.selectOption('[name=duration]','instant');
  await submit();await click('close');await click('finishDesign');
  await click('startGame');await submit();await click('worlds');
  assert.equal(await p.locator('.slot').count(),1);
  const run=await p.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('vtavern:play:'))
     .map(k=>JSON.parse(localStorage[k])).find(x=>x.title==='Birch Field'));
- assert.ok(Object.values(run.catalog.actions).some(o=>o.name==='Whistle'&&o.range==='far'&&o.duration==='instant'));
+ assert.ok(Object.values(run.catalog.actions).some(o=>o.name==='Whistle'&&o.minDistance===12&&o.maxDistance===17&&o.duration==='instant'));
  assert.equal(run.log[0].text,'Birds call across the valley.');
  assert.equal(run.people[run.order[1]].name,'Mina');
  assert.deepEqual(run.edits,(await design()).edits);

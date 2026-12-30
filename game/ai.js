@@ -93,7 +93,7 @@ export function perception(s,a,asked,check,director){
     self:card(s,a,lore),...space,rooms:rooms.map(r=>r.name),
     roomGuide:guide.length?guide:undefined,
     controlled:s.controlled,pace:s.options.pace,tone:s.options.tone,request,possibleDestination:destination,
-    actionCatalog:catalog.map(([id,{name,desc,duration,range,self}])=>({id,name,desc,duration,range,self})),
+    actionCatalog:catalog.map(([id,{name,desc,duration,minDistance,maxDistance,self}])=>({id,name,desc,duration,minDistance,maxDistance,self})),
     currentAction:s.activities?.find(pair=>pair.ids.includes(a.id))?.definition,
     activity:active,latestInstruction:request?.directive||interruption(request?.speech||''),
     commitment:a.task,route:a.plan,variation:s.retry,direction:short(s.direction,800),
@@ -214,7 +214,7 @@ export async function choose(config,s,a,asked,check,signal){
     if(!label)return hold();
     try{
       const definition=entry?s.catalog.actions[entry.id]:namedAction(s,label)||temporaryAction(label,{
-        range:v.range,duration:v.duration,desc:short(v.description||v.desc,500),aliases:short(v.aliases,240)});
+        minDistance:v.minDistance,maxDistance:v.maxDistance,range:v.range,duration:v.duration,desc:short(v.description||v.desc,500),aliases:short(v.aliases,240)});
       plan.label=definition.name;plan.definition={...definition};
     }catch{return hold()}
   }

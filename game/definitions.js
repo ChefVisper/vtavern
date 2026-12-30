@@ -3,7 +3,7 @@ import {request} from './providers.js';
 import {slots} from './world.js';
 
 const descriptions={
-  actions:'A self or shared action. Set self true for a solo activity. Include duration (instant or continuous), range (close 0-3, medium 4-6, far 7-10, return just the lowercase word), and aliases as a comma-separated string of short English or Turkish triggers.',
+  actions:'A self or shared action. Set self true for a solo activity. Include duration (instant or continuous), minDistance and maxDistance for shared actions (inclusive whole tiles, minDistance >= 0, maxDistance >= 1 and >= minDistance), and aliases as a comma-separated string of short English or Turkish triggers.',
   perks:'A personality or physical trait. Include "body" (boolean) and "levels" (an empty array or exactly five distinct English strings in increasing strength, I–V). Use five only when intensity is meaningful.',
   effects:'A temporary status effect. Include "duration" as an integer from 1 to 9999 in game turns.',
   clothes:'A single clothing item. Include "slot" using one exact key from the supplied slots.'
@@ -17,7 +17,7 @@ export async function generateDefinition(config,kind,brief,signal){
   const system='Design one original RPG catalog entry in English from the supplied idea, which may be in any language. Return one JSON object only. Include "name" (up to 40 characters), "desc" (1–3 concrete sentences explaining the item or its influence in scenes), and "color" (#RRGGBB). Use plain text. Do not claim unimplemented game mechanics. '+descriptions[kind];
   const v=await request(config,system,{idea:clean(brief,1600),slots:kind==='clothes'?slots:undefined},signal);
   const item={name:clean(v.name,40),desc:clean(v.desc??v.description,4000),color:/^#[0-9a-f]{6}$/i.test(v.color)?v.color:'#eac37d'};
-  if(kind==='actions')return cleanAction({...item,self:v.self===true,duration:v.duration,range:v.self===true?'close':v.range,aliases:v.aliases});
+  if(kind==='actions')return cleanAction({...item,self:v.self===true,duration:v.duration,minDistance:v.minDistance,maxDistance:v.maxDistance,range:v.range,aliases:v.aliases});
   if(kind==='perks'){
     const levels=v.levels??[];
     if(!Array.isArray(levels)||![0,5].includes(levels.length))throw Error('A leveled perk needs five tiers. Try again.');

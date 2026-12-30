@@ -17,7 +17,7 @@ import {paperDoll} from './actors.js';
 import {visibleSlot} from './appearance.js';
 import {Archive,originals} from './archive.js';
 import {menuContents} from './menu.js';
-import {durations,rangeLabels,namedAction,saveAction} from './actions.js';
+import {durations,distances,distanceLabel,namedAction,saveAction} from './actions.js';
 import {sessions,activityState,endActivity,reconcile} from './interactions.js';
 import {generateDefinition,generateCharacter} from './definitions.js';
 import {rules,compactRules} from './prompt.js';
@@ -1327,16 +1327,23 @@ function useAction(definition,who){
   const candidates=shownCast().filter(b=>b!==player());
   const solo=definition.self||who===state.controlled||!candidates.length;
   form(definition.name,'Hand',sub(esc(definition.desc))+
-    sub(durations[definition.duration]+' · '+(solo?'Self':rangeLabels[definition.range]+' tiles'))+
+    '<p id="actionDistance"></p>'+
     row(select('Partner','partner',[...(!definition.self?candidates.map(b=>[b.id,b.name+' · '+distance(b,player())+' tiles']):[]),['self','Self']],solo?'self':who||target.value))+
     sub('Self needs no partner. Shared actions move you into range if needed.'),d=>{
       panel.close();
       turn({action:d.partner==='self'?'self':'interact',label:definition.name,definition,target:d.partner});
     },'Perform action');
+  const pick=$('[name=partner]');
+  pick.onchange=()=>{
+    const other=state.people[pick.value];
+    const label=other?distanceLabel(definition):'Self';
+    $('#actionDistance').textContent=durations[definition.duration]+' · '+label;
+  };
+  pick.onchange();
 }
 function personActions(id){
   const body=Object.entries(state.catalog.actions).map(([key,o])=>btn('useAction:'+key+':'+id,
-    '<div><strong>'+esc(o.name)+'</strong><small>'+durations[o.duration]+' · '+(o.self?'Self':rangeLabels[o.range])+'</small></div>')).join('');
+    '<div><strong>'+esc(o.name)+'</strong><small>'+durations[o.duration]+' · '+distanceLabel(o)+'</small></div>')).join('');
   dialog(id===state.controlled?'Self actions':'Actions with '+state.people[id].name,'Hand',list(body)+row(btn('book:actions','Action catalog')));
 }
 function discovered(){
@@ -1344,7 +1351,7 @@ function discovered(){
   if(!choices.length)return '';
   return '<h3>Discovered · Not saved</h3>'+sub('Try these in this game, or open a draft to edit and save it.')+
     list(choices.map(([o,i])=>'<div class="actionRow">'+btn('draftAction:'+i,
-      '<div><strong>'+esc(o.name)+'</strong><small>'+durations[o.duration]+' · '+(o.self?'Self':rangeLabels[o.range])+' · Review</small></div>')+
+      '<div><strong>'+esc(o.name)+'</strong><small>'+durations[o.duration]+' · '+distanceLabel(o)+' · Review</small></div>')+
       btn('tryAction:'+i,'Use')+'</div>').join(''));
 }
 function draftAction(i){
@@ -1392,8 +1399,7 @@ function catalog(kind='perks'){
     const matches=Object.entries(defs).filter(([,o])=>fold(o.name+' '+o.desc+' '+(o.aliases||'')).includes(fold(search.value)));
     if(kind==='actions'){
       $('#results').innerHTML=matches.map(([id,o])=>'<div class="actionRow">'+btn('editdef:actions:'+id,
-        '<div class="grow"><strong style="color:'+esc(o.color)+'">'+esc(o.name)+scopeTag(o)+'</strong><small>'+durations[o.duration]+' · '+(o.self?'Self':rangeLabels[o.range])+
-        (o.self?'':' tiles')+'</small><small>'+esc(o.desc)+'</small></div>'+icon('Pencil',15))+
+        '<div class="grow"><strong style="color:'+esc(o.color)+'">'+esc(o.name)+scopeTag(o)+'</strong><small>'+durations[o.duration]+' · '+distanceLabel(o)+'</small><small>'+esc(o.desc)+'</small></div>'+icon('Pencil',15))+
         (editing?'':btn('useAction:'+id,'Use'))+'</div>').join('')||sub('No matches.');
       return;
     }
@@ -1424,6 +1430,13 @@ function definitionIdea(kind,brief=''){
     },'Generate draft');
   $('[name=idea]').maxLength=1600;
 }
+function distanceFields(o){
+  const {minDistance,maxDistance}=distances(o);
+  const input=(label,name,value,min)=>'<label>'+label+'<input type="number" name="'+name+'" min="'+min+'" step="1" inputmode="numeric" required value="'+esc(value)+'"></label>';
+  return '<div id="distanceFields">'+row(input('Min distance','minDistance',minDistance,0)+
+    input('Max distance','maxDistance',maxDistance,1))+
+    sub('Count horizontal and vertical tiles together. Both limits count. Set them equal for an exact distance.')+'</div>';
+}
 function editDefinition(kind,id,draft,brief,source){
   const defs=state.catalog[kind],o=draft||defs[id]||{color:'#eac37d',duration:4},perk=kind==='perks';
   const review=draft?row('<strong class="grow">'+(source?'Discovered':'AI draft')+' · Not saved</strong>'+(brief?btn('reviseIdea','Revise idea'):'')):'';
@@ -1434,8 +1447,8 @@ function editDefinition(kind,id,draft,brief,source){
   form(catalogs[kind],'BookOpen',review+row(field('Name','name',o.name,'text',kind==='actions'?44:40)+field('Color','color',kind==='clothes'?dyeOf(id,o):o.color,'color'))+
     row(area('Description','desc',o.desc,3))+sharing+(perk?row(check('Physical trait','body',o.body)+check('Tiered','leveled',o.levels?.length))+
       '<div id="levels" class="list">'+tiers.map((t,i)=>field('Tier '+t,'l'+i,o.levels?.[i],'text',180)).join('')+'</div>':
-      kind==='actions'?row(select('Duration','duration',Object.entries(durations),o.duration)+
-        select('Range in tiles','range',Object.entries(rangeLabels),o.range))+row(check('Self · no partner','self',o.self))+row(field('Chat triggers · comma separated','aliases',o.aliases,'text',240))+
+      kind==='actions'?row(select('Duration','duration',Object.entries(durations),o.duration))+row(check('Self · no partner','self',o.self))+
+        distanceFields(o)+row(field('Chat triggers · comma separated','aliases',o.aliases,'text',240))+
         (!editing&&!id?row(check('Also add to future games in this world','future',false)):''):
       kind==='effects'?row(field('Default turns','duration',o.duration,'number')):
       row(select('Clothing slot','slot',Object.entries(slots),o.slot)+select('Appearance','cut',[],0))+
@@ -1447,7 +1460,7 @@ function editDefinition(kind,id,draft,brief,source){
         def.body=!!d.body;def.levels=d.leveled?tiers.map((_,i)=>d['l'+i].trim()):[];
         if(def.levels.some(v=>!v))throw Error('Describe each tier.');
       }else if(kind==='actions'){
-        const entry={...def,self:!!d.self,duration:d.duration,range:d.range,aliases:d.aliases};
+        const entry={...def,self:!!d.self,duration:d.duration,minDistance:+d.minDistance,maxDistance:+d.maxDistance,aliases:d.aliases};
         const staging={catalog:{actions:{...defs}},discoveries:state.discoveries};
         saveAction(staging,key,entry,source);
         if(d.future&&!d.global&&!editing&&!id){
@@ -1471,6 +1484,12 @@ function editDefinition(kind,id,draft,brief,source){
     },draft?'Save to catalog':'Save');
   if(kind==='actions'){
     $('[name=desc]').maxLength=500;
+    const solo=$('[name=self]'),limits=$('#distanceFields');
+    solo.onchange=()=>{
+      limits.hidden=solo.checked;
+      for(const input of limits.querySelectorAll('input'))input.disabled=solo.checked;
+    };
+    solo.onchange();
     const scope=$('[name=global]'),future=$('[name=future]');
     if(future){
       scope.onchange=()=>{future.disabled=scope.checked;future.closest('.row').hidden=scope.checked};

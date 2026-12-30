@@ -1,5 +1,5 @@
 import {identity,mainId} from './scene.js';
-import {bands,actionName,namedAction,matchAction,temporaryAction} from './actions.js';
+import {distances,actionName,namedAction,matchAction,temporaryAction} from './actions.js';
 export {actionName} from './actions.js';
 import {distance,record,perceives,tile} from './world.js';
 import {normalize} from './rooms.js';
@@ -8,14 +8,18 @@ import {normalize} from './rooms.js';
 // A session stays live only inside its action's distance band.
 export const sessions=(s,a)=>(s.activities||[]).filter(pair=>pair.ids.includes(a.id));
 export const session=(s,a)=>s.activities?.find(pair=>pair.ids.length===2&&pair.ids.includes(a.id))||s.activities?.find(pair=>pair.ids.includes(a.id));
+function limits(def){
+  const {minDistance,maxDistance}=distances(def);
+  return {minDistance,maxDistance};
+}
 export function activityList(s,a){
-  return sessions(s,a).map(pair=>({key:pair.key,name:pair.name,with:partner(s,a,pair)?.id||'self',turns:pair.turns}));
+  return sessions(s,a).map(pair=>({key:pair.key,name:pair.name,with:partner(s,a,pair)?.id||'self',turns:pair.turns,...(pair.ids.length>1?limits(pair.definition):{})}));
 }
 export const partner=(s,a,pair=session(s,a))=>s.people[pair?.ids.find(id=>id!==a.id)];
-export function inReach(s,a,b,range='close'){
+export function inReach(s,a,b,definition){
   if(!a||!b||a.node!==b.node)return false;
-  const [lo,hi]=bands[range],d=distance(a,b);
-  if(d<lo||d>hi||!perceives(s,a,b,10))return false;
+  const {minDistance:lo,maxDistance:hi}=distances(definition),d=distance(a,b);
+  if(d<lo||d>hi||!perceives(s,a,b,hi))return false;
   // A diagonal ray must not slip between two solid corners.
   const steps=Math.max(Math.abs(a.x-b.x),Math.abs(a.y-b.y));
   let x=a.x,y=a.y;
@@ -75,13 +79,13 @@ export function startActivity(s,a,b,label,definition){
   const def=definition||namedAction(s,name)||temporaryAction(name);
   const solo=!!def.self;
   if(solo)b=null;
-  if(!solo&&!inReach(s,a,b,def.range))return failedActivity(s,a,name,b,'out of reach');
+  if(!solo&&!inReach(s,a,b,def))return failedActivity(s,a,name,b,'out of reach');
   if(asleep(a)||b&&asleep(b))return failedActivity(s,a,name,b,'someone is asleep');
   const actors=b?[a,b]:[a],ids=actors.map(x=>x.id);
   if(sessions(s,a).some(q=>q.name===name&&q.ids.length===ids.length&&ids.every(id=>q.ids.includes(id))))return true;
   const suffix=b?' with '+(b.id===mainId(s)?'you':identity(s,b)):'';
   if(def.duration==='instant'){
-    for(const actor of actors)actor.lastActivity={status:'completed',name,with:actor===a?b?.id||'self':a.id,turns:1,turn:s.turn,range:def.range};
+    for(const actor of actors)actor.lastActivity={status:'completed',name,with:actor===a?b?.id||'self':a.id,turns:1,turn:s.turn,...(solo?{}:limits(def))};
     record(s,a,(a.id===mainId(s)?'complete ':'completes ')+name+suffix+'.','act',b?.id);
     return true;
   }
@@ -122,7 +126,7 @@ export function endActivity(s,a,reason='ended by participant',pair=session(s,a))
 export function reconcile(s){
   for(const pair of s.activities||[]){
     const [a,b]=pair.ids.map(id=>s.people[id]);
-    if(!a||pair.ids.length>1&&!inReach(s,a,b,pair.definition?.range))endActivity(s,a||b,'moved apart',pair);
+    if(!a||pair.ids.length>1&&!inReach(s,a,b,pair.definition))endActivity(s,a||b,'moved apart',pair);
     else if(asleep(a)||b&&asleep(b))endActivity(s,a,'fell asleep',pair);
   }
 }

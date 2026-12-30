@@ -32,7 +32,7 @@ export function compose(c,v){
   const commands=['wait (continues route or job)','cancel','stand','sit','eat','exit','face (facing compass direction or target)'];
   if(v.rooms.length)commands.push('visit (room, accept boolean)');
   if(v.objects.some(o=>o.verbs?.length))commands.push('use (objectRef and listed verb)');
-  if(v.nearby.length)commands.push('approach, away, hug (target ID)','interact (target, actionId or new label and range)');
+  if(v.nearby.length)commands.push('approach, away, hug (target ID)','interact (target, actionId or new label with minDistance and maxDistance in whole tiles, inclusive horizontal plus vertical distance. The engine moves into range before contact)');
   if(v.activity||!on.activity)commands.push('end');
   if(v.inventory?.length)commands.push('give (target, item ID), consume (item ID)');
   lines.push('Commands: '+commands.join('; ')+'. Use listed IDs only. Set accept false to decline.');

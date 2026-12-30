@@ -171,13 +171,9 @@ Each NPC receives its own attitude toward each visible person and identified spe
 - Select Alice, send **"Go to the bathroom"** and end the turn. Before she gets there, try **"Come back"**, **"Geri gel"** or **"Stop here"** within hearing range. An accepted change replaces the old route before another step. The model can also cancel or redirect a trip on its own turn. An unheard command does not interrupt it.
 ### Action catalog
 
-Choose **Catalog → Actions** or open a character and choose **Actions**. Use an existing entry, add one manually, or describe a new one with **Generate with AI**. Each entry has a name, description, color, duration, range and optional comma-separated chat triggers. Example triggers include `play catch` and `parmak güreşi`.
+Choose **Catalog → Actions** or open a character and choose **Actions**. Use an existing entry, add one manually, or describe a new one with **Generate with AI**. Each entry has a name, description, color, duration and optional comma-separated chat triggers such as `play catch` or `parmak güreşi`.
 
-| Range | Distance in tiles | Instant | Continuous |
-| --- | --- | --- | --- |
-| Close | 0–3 | Handshake | Thumb Wrestling |
-| Medium | 4–6 | Hand Signal | Playing Catch |
-| Far | 7–10 | Distant Wave | Charades |
+**Min distance** and **Max distance** set the inclusive limits in whole tiles. Set both to 5 to require exactly five tiles. The minimum starts at 0 and the maximum must allow at least one tile between partners. **Self** actions ignore distance. Older saves keep the original intervals of 0–3, 4–6 or 7–10 tiles. Editing a catalog entry changes future actions. An ongoing action or approach keeps its original limits.
 
 Distance is the sum of the horizontal and vertical differences. A diagonal step still costs 1 AP. Participants must have a clear line of sight in the same region. The acting character can approach or step back into range. If you run out of AP on the way, end the turn and choose **Continue** to resume. A blocked attempt is recorded as failed.
 

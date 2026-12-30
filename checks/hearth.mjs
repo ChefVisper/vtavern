@@ -737,9 +737,9 @@ test('continuous actions reposition both ways and finish on leaving either edge 
     const def=s.catalog.actions.toss;
     act(s,{action:'interact',target:'alice',definition:def,label:def.name});
     assert.ok(inReach(s,p,alice,'medium'));assert.ok(remaining(p)<6);
-    assert.equal(session(s,p).definition.range,'medium');
-    saveAction(s,'toss',{...def,range:'far'});
-    assert.equal(session(s,p).definition.range,'medium');
+    assert.equal(session(s,p).definition.minDistance,4);assert.equal(session(s,p).definition.maxDistance,6);
+    saveAction(s,'toss',{...def,minDistance:7,maxDistance:10});
+    assert.equal(session(s,p).definition.minDistance,4);assert.equal(session(s,p).definition.maxDistance,6);
     act(s,{action:'walk',x:alice.x-after,y:alice.y});
     assert.equal(activityState(s,p).status,'ended');
     assert.equal(session(s,alice),undefined);
@@ -754,7 +754,7 @@ test('a new chess draft stays outside the catalog until edited, saved and reused
   const [draft]=s.discoveries;
   assert.ok(!namedAction(s,draft.name));
   endActivity(s,alice);
-  saveAction(s,null,{...draft,name:'Blitz',aliases:'satranç, speed chess',range:'medium'},draft);
+  saveAction(s,null,{...draft,name:'Blitz',aliases:'satranç, speed chess',minDistance:4,maxDistance:6},draft);
   assert.equal(s.discoveries.length,0);
   assert.equal(matchAction(s,'Alice ile SATRANÇ oyna').name,'Blitz');
   act(s,{text:'Alice ile satranç oyna'});
@@ -769,20 +769,20 @@ test('model action IDs use catalog rules, reject unknown ids and keep novel acti
   t.mock.method(globalThis,'fetch',async()=>Response.json({choices:[{message:{content:JSON.stringify(response)}}]}));
   const ask=()=>choose({url:'https://example.invalid'},s,alice,true,false,new AbortController().signal);
   const plan=await ask();assert.equal(plan.label,'Distant Wave');
-  assert.equal(plan.definition.range,'far');assert.equal(plan.definition.duration,'instant');
+  assert.equal(plan.definition.minDistance,7);assert.equal(plan.definition.maxDistance,10);assert.equal(plan.definition.duration,'instant');
   perform(s,alice,plan);assert.equal(activityState(s,p).status,'completed');assert.ok(!s.discoveries);
   response.actionId='missing';assert.equal((await ask()).action,'wait');
   delete response.actionId;response.label='Shadow Puppets';response.description='Trade shadow shapes.';
   perform(s,alice,await ask());
   assert.equal(s.discoveries[0].desc,response.description);
-  assert.equal(session(s,p).definition.range,'medium');assert.equal(session(s,p).turns,1);
+  assert.equal(session(s,p).definition.minDistance,4);assert.equal(session(s,p).definition.maxDistance,6);assert.equal(session(s,p).turns,1);
 });
 test('a route keeps its rules across a catalog edit and reload',()=>{
   const {s,p}=meadow(13);
   const signal=s.catalog.actions.signal;
   act(s,{action:'interact',target:'alice',definition:signal,label:signal.name});
   assert.equal(activityState(s,p).status,'approaching');
-  saveAction(s,'signal',{...signal,duration:'continuous',range:'close'});
+  saveAction(s,'signal',{...signal,duration:'continuous',minDistance:0,maxDistance:3});
   const reloaded=upgrade(JSON.parse(JSON.stringify(s)));
   delete reloaded.people.p.spent;
   act(reloaded,{action:'continue'});
@@ -1147,4 +1147,72 @@ test('pre-update conversations acquire stable IDs and old descriptions stay priv
   assert.equal(old.log.at(-1).id,old.pending.alice.events.at(-1).id);
   changeLine(old,old.log.at(-1).id,null);assert.equal(old.pending.alice,undefined);
   assert.doesNotMatch(JSON.stringify(old.people.alice),/Meet in the kitchen/);
+});
+
+test('custom distances include both edges, exceed ten tiles and still respect obstructions',()=>{
+  const {s,p,alice}=meadow(12);
+  saveAction(s,'toss',{...s.catalog.actions.toss,minDistance:12,maxDistance:18});
+  const def=s.catalog.actions.toss;
+  for(const d of [11,12,15,18,19]){
+    alice.x=p.x+d;
+    assert.equal(inReach(s,p,alice,def),d>=12&&d<=18);
+  }
+  alice.x=p.x+18;
+  paint(s,p.x+13,p.y,'wall');
+  assert.equal(inReach(s,p,alice,def),false);
+  paint(s,p.x+13,p.y,'erase');
+  assert.equal(perform(s,p,{action:'interact',target:'alice',label:def.name,definition:def}),true);
+  assert.equal(remaining(p),6);
+  assert.equal(session(s,p).definition.maxDistance,18);
+  act(s,{action:'walk',x:p.x-1,y:p.y});
+  assert.equal(session(s,p),undefined);
+});
+test('exact distances move toward or away from the partner and reject invalid bounds',()=>{
+  for(const initial of [2,8,13]){
+    const {s,p,alice}=meadow(initial);
+    saveAction(s,'signal',{...s.catalog.actions.signal,minDistance:8,maxDistance:8});
+    const def=s.catalog.actions.signal;
+    assert.ok(perform(s,p,{action:'interact',target:'alice',label:def.name,definition:def}));
+    assert.equal(distance(p,alice),8);
+    assert.equal(activityState(s,p).status,'completed');
+    if(initial===8)assert.equal(remaining(p),6);
+    for(const [minDistance,maxDistance] of [[-1,2],[5,4],[1,1.5],[1,null],[0,0],[NaN,2]]){
+      assert.throws(()=>saveAction(s,'signal',{...def,minDistance,maxDistance}));
+    }
+    assert.equal(s.catalog.actions.signal,def);
+  }
+});
+test('legacy saves, pending routes, active pairs, drafts and global actions keep their old limits',()=>{
+  const {s,p}=meadow(5);
+  const old={name:'Throw',duration:'continuous',desc:'Throw a ball.',range:'medium'};
+  s.catalog.actions.toss={...old};
+  p.plan={action:'interact',target:'alice',label:old.name,definition:{...old}};
+  s.activities=[{ids:['p','alice'],definition:{...old}}];s.discoveries=[{...old}];
+  upgrade(s);
+  const store=new BrowserStore(),archive=new Archive(store);
+  store.setItem('vtavern:global:1',JSON.stringify({actions:{foreign:{...old,name:'Global throw'}}}));
+  archive.shared.apply(s);
+  for(const def of [s.catalog.actions.toss,p.plan.definition,s.activities[0].definition,s.discoveries[0],s.catalog.actions.foreign]){
+    assert.deepEqual([def.minDistance,def.maxDistance],[4,6]);assert.ok(!('range' in def));
+  }
+});
+test('both scene formats and new AI actions use numerical bounds',async t=>{
+  const {settings}=await import('../game/director.js');
+  const {s,alice}=meadow(3);
+  s.options.vision='all';
+  saveAction(s,'wave',{...s.catalog.actions.wave,minDistance:2,maxDistance:15});
+  for(const c of [undefined,settings({version:2})]){
+    const scene=perception(s,alice,true,false,c);
+    const entry=scene.actionCatalog.find(o=>o.id==='wave');
+    assert.deepEqual([entry.minDistance,entry.maxDistance],[2,15]);
+    const request=prepare({provider:'openrouter',director:c},'',scene,true);
+    assert.match(request.body.messages[0].content,/minDistance/);assert.match(request.body.messages[0].content,/maxDistance/);
+  }
+  const answer={action:'interact',target:'p',name:'Ball pass',label:'Ball pass',desc:'Pass the ball.',duration:'continuous',minDistance:3,maxDistance:14};
+  t.mock.method(globalThis,'fetch',async()=>Response.json({choices:[{message:{content:JSON.stringify(answer)}}]}));
+  const config={url:'https://example.invalid'};
+  const plan=await choose(config,s,alice,true,false,new AbortController().signal);
+  assert.equal(plan.definition.maxDistance,14);
+  const draft=await generateDefinition(config,'actions','pass a ball');
+  assert.deepEqual([draft.minDistance,draft.maxDistance],[3,14]);
 });

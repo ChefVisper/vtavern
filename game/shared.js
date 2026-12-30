@@ -1,3 +1,4 @@
+import {migrateDistances} from './actions.js';
 import {traitKinds} from './traits.js';
 // Share definitions only. Actor assignments, timers, drafts and ongoing
 // interactions belong to their story. A local definition can be shadowed
@@ -19,6 +20,7 @@ export class SharedCatalog{
   constructor(storage){this.storage=storage}
   read(){
     const data=JSON.parse(this.storage.getItem(storageKey)||'{}');
+    for(const def of Object.values(data.actions||{}))migrateDistances(def);
     return Object.fromEntries(kinds.map(kind=>[kind,data[kind]||{}]));
   }
   apply(s){

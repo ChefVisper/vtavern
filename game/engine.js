@@ -100,13 +100,13 @@ function executePlan(s,a,plan,budget,c){
     }
   }
   if(action==='interact'){
-    const band=plan.definition.range;
-    const valid=q=>inReach(s,{...q,node:a.node},b,band);
+    const {minDistance,maxDistance}=plan.definition;
+    const valid=q=>inReach(s,{...q,node:a.node},b,plan.definition);
     if(valid(a))path=[];
     else{
       // For a close activity outside the band, prefer the neighboring tile
       // when it is reachable this turn. Otherwise stop at the first valid tile.
-      if(band==='close'){
+      if(minDistance===0&&maxDistance===3){
         const near=route(s,a,q=>distance(q,b)===1&&valid(q),240,false);
         if(near&&near.length<=budget)path=near;
       }
